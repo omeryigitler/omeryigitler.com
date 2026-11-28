@@ -46,3 +46,5 @@ test("Outlook reads only basic properties of selected folder",async()=>{
     return {ok:true,text:async()=>JSON.stringify(data)};
   });assert.equal(result.messages[0].subject,"Meeting reminder");
 });
+
+test("unsupported provider never receives scope authorization",()=>assert.equal(C.scopeAllowed("unknown","Mail.ReadBasic"),false));
