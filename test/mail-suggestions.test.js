@@ -15,7 +15,7 @@ test("encrypted mailbox tokens are bound to owner and provider",()=>{
   assert.notEqual(enc,"example-refresh-token");
   assert.equal(C.unseal(enc,"owner:gmail:generation",env),"example-refresh-token");
   assert.throws(()=>C.unseal(enc,"other:gmail:generation",env));
-  assert.throws(()=>C.unseal(enc.slice(0,-2)+"zz","owner:gmail:generation",env));
+  const parts=enc.split(".");parts[1]=(parts[1][0]==="A"?"B":"A")+parts[1].slice(1);assert.throws(()=>C.unseal(parts.join("."),"owner:gmail:generation",env));
 });
 test("only relevant non-sensitive headers become suggestions",()=>{
   assert.equal(C.subjectCandidate("Appointment confirmed").kind,"appointment");
@@ -48,3 +48,5 @@ test("Outlook reads only basic properties of selected folder",async()=>{
 });
 
 test("unsupported provider never receives scope authorization",()=>assert.equal(C.scopeAllowed("unknown","Mail.ReadBasic"),false));
+
+test("mail connections fail closed before activation",()=>assert.throws(()=>C.spec("gmail",{TAURUS_GMAIL_CLIENT_ID:"example",TAURUS_GMAIL_CLIENT_SECRET:"example",TAURUS_MAIL_KEY:randomBytes(32).toString("base64url")})));
