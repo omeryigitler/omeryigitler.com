@@ -86,3 +86,13 @@ test("scan diagnostics expose only safe stage, code and numeric status",()=>{
 test("mail request errors capture HTTP status without exposing response body",async()=>{
  await assert.rejects(C.request("https://example.com",{},async()=>({ok:false,status:403,text:async()=>{throw Error("Do not read error body");}})),e=>e.providerStatus===403&&e.code==="mail_provider_error");
 });
+
+test("membership visit requires a confirmed date and never invents time",()=>{
+ const subject="Membership renewal";
+ assert.ok(C.subjectCandidate(subject));
+ const a=P.extract(subject,"Our team will be expecting you on Monday 30th November to renew your membership.",now);
+ assert.equal(a.title,"Upcoming visit");assert.equal(a.date,"2026-11-30");assert.equal(a.time,null);
+ assert.equal(P.extract(subject,"Special offer on memberships, buy today.",now),null);
+ assert.equal(P.extract(subject,"We will be expecting you on Tuesday 30 November.",now),null);
+ assert.equal(require("../lib/mail-suggestion-approval").offeredOffset(a,now),null);
+});
