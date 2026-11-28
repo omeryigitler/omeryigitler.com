@@ -78,3 +78,11 @@ test("personal Outlook app uses consumers authority for both OAuth endpoints",()
  assert.equal(C.SPECS.outlook.scope,"https://graph.microsoft.com/Mail.Read offline_access");
  assert.equal(C.SPECS.gmail.scope,"https://www.googleapis.com/auth/gmail.readonly");
 });
+
+test("scan diagnostics expose only safe stage, code and numeric status",()=>{
+ assert.deepEqual(C.scanDiagnostic("folder",{code:"mail_provider_error",providerStatus:403,message:"private token"}),{stage:"folder",code:"mail_provider_error",httpStatus:403});
+ assert.deepEqual(C.scanDiagnostic("private text",{code:"secret",providerStatus:"secret"}),{stage:"unknown",code:"scan_failed",httpStatus:null});
+});
+test("mail request errors capture HTTP status without exposing response body",async()=>{
+ await assert.rejects(C.request("https://example.com",{},async()=>({ok:false,status:403,text:async()=>{throw Error("Do not read error body");}})),e=>e.providerStatus===403&&e.code==="mail_provider_error");
+});
