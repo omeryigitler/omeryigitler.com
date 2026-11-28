@@ -46,8 +46,8 @@ test("Telegram verification is bound to an active primary Gateway subject",async
 test("scheduler health distinguishes browser from automatic dispatch",()=>{
   const {publicHealth}=require("../lib/appointment-dispatch");
   assert.equal(publicHealth({lastBrowserAt:100000},100001).automaticHealthy,false);
-  assert.equal(publicHealth({lastScheduledSuccessAt:100000},100001).automaticHealthy,true);
-  assert.equal(publicHealth({lastScheduledSuccessAt:100000},1100000).automaticHealthy,false);
+  assert.equal(publicHealth({lastAutomaticSuccessAt:100000},100001).automaticHealthy,true);
+  assert.equal(publicHealth({lastAutomaticSuccessAt:100000},1100000).automaticHealthy,false);
 });
 test("dispatch lease prevents concurrent browser and scheduler delivery",async()=>{
   const {dispatch}=require("../lib/appointment-dispatch");
@@ -56,6 +56,19 @@ test("dispatch lease prevents concurrent browser and scheduler delivery",async()
   const args={db,owner:"owner",connection:async()=>({token:"dummy",chat:"dummy"}),runDue:async()=>{runs++;return {sent:1,failed:0,uncertain:0};}};
   const first=await dispatch({...args,source:"browser",now:100000});
   const second=await dispatch({...args,source:"scheduled",now:100001});
-  assert.equal(first.sent,1);assert.equal(second.skipped,"recent_dispatch");assert.equal(runs,1);assert.equal(d.lastScheduledAt,100001);assert.equal(d.lastScheduledSuccessAt,undefined);
-  await dispatch({...args,source:"scheduled",now:150000});assert.equal(runs,2);assert.ok(d.lastScheduledSuccessAt);
+  assert.equal(first.sent,1);assert.equal(second.skipped,"recent_dispatch");assert.equal(runs,1);assert.equal(d.lastAutomaticAt,100001);assert.equal(d.lastAutomaticSuccessAt,undefined);
+  await dispatch({...args,source:"scheduled",now:150000});assert.equal(runs,2);assert.ok(d.lastAutomaticSuccessAt);
+});
+
+test("legacy manual success cannot certify independent scheduling",()=>{
+  const {publicHealth}=require("../lib/appointment-dispatch");
+  assert.equal(publicHealth({lastScheduledSuccessAt:100000,lastManualAt:100000},100001).automaticHealthy,false);
+  assert.equal(publicHealth({lastAutomaticSuccessAt:100000,lastAutomaticSource:"netlify"},100001).automaticHealthy,true);
+});
+test("manual dispatch does not record an automatic success",async()=>{
+  const {dispatch}=require("../lib/appointment-dispatch");
+  let d={};const db={collection:()=>({doc:()=>({})}),runTransaction:async fn=>fn({get:async()=>({data:()=>d}),set:(_,value)=>{d={...d,...value};},update:(_,value)=>{d={...d,...value};}})};
+  const args={db,owner:"owner",connection:async()=>({token:"dummy",chat:"dummy"}),runDue:async()=>({sent:0,failed:0,uncertain:0})};
+  await dispatch({...args,source:"manual",now:100000});assert.equal(d.lastManualAt,100000);assert.equal(d.lastAutomaticSuccessAt,undefined);
+  await dispatch({...args,source:"netlify",now:150000});assert.equal(d.lastAutomaticSource,"netlify");assert.ok(d.lastAutomaticSuccessAt);
 });
