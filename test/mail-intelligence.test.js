@@ -129,3 +129,54 @@ test("ticket purchase timestamp must not be interpreted as departure",()=>{
  assert.equal(a.kind,"flight");assert.equal(a.date,null);assert.equal(a.time,null);
  assert.match(a.reviewReason,/original ticket or PDF/);
 });
+
+test("inbox contextual classifier detects unlabelled personal proposals and deadlines",()=>{
+ const I=require("../lib/mail-inbox-context");
+ const received=Date.parse("2026-11-28T22:00:00Z");
+ const cases=[
+ ["Hello","Yarın 15:00'te buluşalım mı?","meeting","2026-11-29","15:00"],
+ ["Hi","Are you free for coffee on Friday at 10:30?","meeting","2026-12-04","10:30"],
+ ["Update","Your subscription expires in 7 days.","expiration","2026-12-05",null],
+ ["Renewal","Your domain will expire on December 15.","expiration","2026-12-15",null],
+ ["Update","Your payment is due on Monday.","deadline","2026-11-30",null],
+ ["Bilgi","Aboneliğinizin süresi 7 gün sonra dolacak.","expiration","2026-12-05",null],
+ ["Reminder","Please submit your documents by Friday.","deadline","2026-12-04",null],
+ ["Meeting","Let's cancel tomorrow's meeting.","change","2026-11-29",null]
+ ];
+ for(const [subject,body,category,date,time] of cases){
+  const a=I.classify(subject,body,received,received);
+  assert.equal(a?.category,category,body);assert.equal(a.date,date,body);assert.equal(a.time,time,body);assert.equal(a.reviewRequired,true);
+  assert.equal(require("../lib/mail-suggestion-approval").offeredOffset(a,received),null);
+ }
+ assert.equal(I.classify("Hello","Your verification code is 123456. Meet tomorrow.",received,received),null);
+ assert.equal(I.classify("Newsletter","Shop now! Special offer.",received,received),null);
+ const delayed=I.classify("Hi","Let's meet tomorrow at 15:00.",received,received+3*3600000);
+ assert.equal(delayed.date,"2026-11-29");
+ assert.equal(I.classify("Hi","Let's meet tomorrow at 15:00 or 16:00.",received,received).time,null);
+});
+test("shared inbox budget is capped at 100 reservations across providers and checks scan mode",async()=>{
+ const B=require("../lib/mail-inbox-quota"),docs=new Map();
+ let tail=Promise.resolve();
+ const db={collection:name=>({doc:key=>({key:name+"/"+key,get:async()=>({data:()=>docs.get(name+"/"+key)}),set:async value=>docs.set(name+"/"+key,value)})}),runTransaction(fn){
+  const run=tail.then(()=>fn({get:async r=>({data:()=>docs.get(r.key)}),set:(r,value)=>docs.set(r.key,value)}));
+  tail=run.catch(()=>{});return run;
+ }};
+ assert.equal(await B.reserve(db,"owner","inbox",now),"mode_changed");
+ await B.setMode(db,"owner","inbox");
+ const permits=await Promise.all(Array.from({length:105},()=>B.reserve(db,"owner","inbox",now)));
+ assert.equal(permits.filter(p=>p==="reserved").length,100);
+ assert.equal(permits.filter(p=>p==="limit").length,5);
+ assert.equal((await B.usage(db,"owner",now)).used,100);
+ assert.equal((await B.usage(db,"owner",now+86400000)).used,0);
+ await B.setMode(db,"owner","folder");
+ assert.equal(await B.reserve(db,"owner","inbox",now),"mode_changed");
+ assert.equal(await B.reserve(db,"owner","folder",now),"limit");
+});
+test("Gmail inbox mode is bounded and not restricted to subject whitelist",async()=>{
+ const calls=[];const mock=async url=>{calls.push(url);return {ok:true,text:async()=>JSON.stringify({messages:[{id:"one"}],nextPageToken:"next"})};};
+ const r=await C.inboxPage("gmail","test",{cutoff:now},mock);
+ assert.equal(r.messages[0].label,"INBOX");assert.equal(r.nextCursor,"next");
+ const u=new URL(calls[0]);assert.equal(u.searchParams.get("labelIds"),"INBOX");assert.equal(u.searchParams.get("maxResults"),"20");
+ const metadata=async()=>({ok:true,text:async()=>JSON.stringify({labelIds:["INBOX"],internalDate:String(now),payload:{headers:[{name:"Subject",value:"Hello"}]}})});
+ assert.equal((await C.inboxMetadata("gmail","test",r.messages[0],metadata)).subject,"Hello");
+});
