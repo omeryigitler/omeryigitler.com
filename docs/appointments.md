@@ -7,3 +7,6 @@ Optional free scheduler: a trusted external HTTPS scheduler can call the authent
 ### Optional GitHub Actions scheduler
 
 The included workflow is disabled until the repository variable `TAURUS_REMINDERS_ENABLED` is set to `true` and the repository secret `TAURUS_APPOINTMENT_CRON_SECRET` is set to the same value as Vercel `CRON_SECRET`. It runs every five minutes on the default branch; GitHub may delay scheduled jobs. Prefer native Vercel minute cron or a reliable minute-level external scheduler for time-sensitive reminders. Enable only one scheduler.
+
+### Scheduler security update
+The scheduled workflow uses GitHub OIDC instead of a shared secret. The backend verifies the issuer, signature, audience, immutable repository and owner IDs, exact workflow, main branch, event and token lifetime. No GitHub secret or paid Vercel Cron is required. CRON_SECRET remains optional for separately configured native Vercel cron. The workflow starts only when merged into main and GitHub Actions scheduling is enabled. GitHub's five-minute schedule is best effort. The private appointment health and test endpoints require the verified owner session. AI edits and cancellations require a short-lived, single-use confirmation tied to the exact record version.
