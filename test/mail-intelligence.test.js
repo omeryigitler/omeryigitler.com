@@ -41,3 +41,8 @@ test("Telegram suggestion callbacks are compact and private-chat restricted",()=
  assert.equal(A.privateSender({message:{chat:{type:"private",id:123}},from:{id:456}},"123"),false);
  assert.equal(A.offeredOffset({kind:"appointment",title:"Meeting",date:"2026-12-12",time:"14:30"},now),1440);
 });
+
+test("invalid flight calendar date does not prefill",()=>{
+ const a=P.extract("Flight booking","Departure: 2027-02-30T14:30+03:00",now);
+ assert.equal(a.date,null);
+});
