@@ -96,3 +96,10 @@ test("membership visit requires a confirmed date and never invents time",()=>{
  assert.equal(P.extract(subject,"We will be expecting you on Tuesday 30 November.",now),null);
  assert.equal(require("../lib/mail-suggestion-approval").offeredOffset(a,now),null);
 });
+
+test("membership subject with second-year qualifier is eligible",()=>{
+ const subject="Membership second-year renewal";
+ assert.ok(C.subjectCandidate(subject));
+ const a=P.extract(subject,"We will be expecting you on Monday 30th November to renew your membership.",now);
+ assert.equal(a.date,"2026-11-30");assert.equal(a.time,null);
+});
