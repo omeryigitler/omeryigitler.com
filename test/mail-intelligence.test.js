@@ -103,3 +103,23 @@ test("membership subject with second-year qualifier is eligible",()=>{
  const a=P.extract(subject,"We will be expecting you on Monday 30th November to renew your membership.",now);
  assert.equal(a.date,"2026-11-30");assert.equal(a.time,null);
 });
+
+test("web review requires pending owner suggestion and atomically consumes it",async()=>{
+ const A=require("../lib/mail-suggestion-approval");
+ const oldKey=process.env.TAURUS_MAIL_KEY;process.env.TAURUS_MAIL_KEY=require("node:crypto").randomBytes(32).toString("base64url");
+ try{
+ const owner="owner",id="b".repeat(64),path="appointment_mail_suggestions/"+id,docs=new Map();
+ const event={title:"Upcoming visit",kind:"appointment",date:"2026-12-12",time:null};
+ docs.set(path,{owner,provider:"outlook",generation:"g",status:"pending",expiresAt:now+86400000,sealedTitle:C.seal(JSON.stringify(event),owner+":"+id)});
+ docs.set("appointment_mail_connections/"+C.hash(owner+":outlook"),{generation:"g"});
+ const db={collection:name=>({doc:key=>name+"/"+key}),runTransaction:async fn=>fn({get:async k=>({data:()=>docs.get(k),exists:docs.has(k)}),set:(k,v)=>docs.set(k,v),update:(k,v)=>docs.set(k,{...docs.get(k),...v})})};
+ const input={title:"Upcoming visit",date:"2026-12-12",time:"14:30",location:"",notes:"",reminderMinutes:[1440]};
+ await assert.rejects(A.act(db,"other","review",id,now,input));
+ await assert.rejects(A.act(db,owner,"review",id,now,{...input,time:""}));
+ assert.equal(docs.get(path).status,"pending");
+ assert.match(await A.act(db,owner,"review",id,now,input),/Appointment saved/);
+ assert.equal(docs.get(path).status,"accepted");
+ await assert.rejects(A.act(db,owner,"review",id,now,{...input,time:"15:30"}));
+ assert.equal([...docs.keys()].filter(k=>k.startsWith("personal_appointments/")).length,1);
+ }finally{if(oldKey===undefined)delete process.env.TAURUS_MAIL_KEY;else process.env.TAURUS_MAIL_KEY=oldKey;}
+});
