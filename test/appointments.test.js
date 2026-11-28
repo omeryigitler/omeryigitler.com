@@ -42,3 +42,20 @@ test("Telegram verification is bound to an active primary Gateway subject",async
   assert.equal(await isVerifiedConnection(data,cfg,auth({...user,tokensValidAfterTime:new Date(300000).toISOString()})),false);
   assert.equal(await isVerifiedConnection(data,cfg,{getUser:async()=>{throw Error("missing");}}),false);
 });
+
+test("scheduler health distinguishes browser from automatic dispatch",()=>{
+  const {publicHealth}=require("../lib/appointment-dispatch");
+  assert.equal(publicHealth({lastBrowserAt:100000},100001).automaticHealthy,false);
+  assert.equal(publicHealth({lastScheduledSuccessAt:100000},100001).automaticHealthy,true);
+  assert.equal(publicHealth({lastScheduledSuccessAt:100000},1100000).automaticHealthy,false);
+});
+test("dispatch lease prevents concurrent browser and scheduler delivery",async()=>{
+  const {dispatch}=require("../lib/appointment-dispatch");
+  let d={},runs=0;
+  const ref={};const db={collection:()=>({doc:()=>ref}),runTransaction:async fn=>fn({get:async()=>({data:()=>d}),set:(_,value)=>{d={...d,...value};},update:(_,value)=>{d={...d,...value};}})};
+  const args={db,owner:"owner",connection:async()=>({token:"dummy",chat:"dummy"}),runDue:async()=>{runs++;return {sent:1,failed:0,uncertain:0};}};
+  const first=await dispatch({...args,source:"browser",now:100000});
+  const second=await dispatch({...args,source:"scheduled",now:100001});
+  assert.equal(first.sent,1);assert.equal(second.skipped,"recent_dispatch");assert.equal(runs,1);assert.equal(d.lastScheduledAt,100001);assert.equal(d.lastScheduledSuccessAt,undefined);
+  await dispatch({...args,source:"scheduled",now:150000});assert.equal(runs,2);assert.ok(d.lastScheduledSuccessAt);
+});
