@@ -46,3 +46,28 @@ test("invalid flight calendar date does not prefill",()=>{
  const a=P.extract("Flight booking","Departure: 2027-02-30T14:30+03:00",now);
  assert.equal(a.date,null);
 });
+
+test("message moved outside selected folder is never processed",async()=>{
+ const fetcher=async()=>({ok:true,text:async()=>JSON.stringify({labelIds:["other"],payload:{mimeType:"text/plain",body:{data:"c2VjcmV0"}}})});
+ assert.equal(await C.readBody("gmail","test",{id:"one",label:"review"},fetcher),null);
+ const graph=async()=>({ok:true,text:async()=>JSON.stringify({parentFolderId:"other",body:{contentType:"text",content:"secret"}})});
+ assert.equal(await C.readBody("outlook","test",{id:"one",label:"review"},graph),null);
+});
+test("Telegram approval is one-time, owner-bound, and creates only after explicit action",async()=>{
+ const A=require("../lib/mail-suggestion-approval");
+ const oldKey=process.env.TAURUS_MAIL_KEY;process.env.TAURUS_MAIL_KEY=require("node:crypto").randomBytes(32).toString("base64url");
+ try{
+ const owner="owner",id="a".repeat(64),path="appointment_mail_suggestions/"+id,docs=new Map();
+ const event={title:"Appointment email",kind:"appointment",date:"2026-12-12",time:"14:30"};
+ docs.set(path,{owner,provider:"gmail",generation:"g",status:"pending",expiresAt:now+86400000,offeredOffset:1440,sealedTitle:C.seal(JSON.stringify(event),owner+":"+id)});
+ docs.set("appointment_mail_connections/"+C.hash(owner+":gmail"),{generation:"g"});
+ const db={collection:name=>({doc:key=>name+"/"+key}),runTransaction:async fn=>fn({get:async k=>({data:()=>docs.get(k),exists:docs.has(k)}),set:(k,v)=>docs.set(k,v),update:(k,v)=>docs.set(k,{...docs.get(k),...v})})};
+ await assert.rejects(A.act(db,"other","add",id,now));
+ assert.equal([...docs.keys()].filter(k=>k.startsWith("personal_appointments/")).length,0);
+ assert.match(await A.act(db,owner,"add",id,now),/Appointment saved/);
+ assert.equal(docs.get(path).status,"accepted");assert.equal(docs.get(path).sealedTitle,null);
+ assert.equal([...docs.keys()].filter(k=>k.startsWith("personal_appointments/")).length,1);
+ await assert.rejects(A.act(db,owner,"add",id,now));
+ assert.equal([...docs.keys()].filter(k=>k.startsWith("personal_appointments/")).length,1);
+ }finally{if(oldKey===undefined)delete process.env.TAURUS_MAIL_KEY;else process.env.TAURUS_MAIL_KEY=oldKey;}
+});
