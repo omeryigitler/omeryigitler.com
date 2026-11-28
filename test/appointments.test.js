@@ -63,12 +63,32 @@ test("dispatch lease prevents concurrent browser and scheduler delivery",async()
 test("legacy manual success cannot certify independent scheduling",()=>{
   const {publicHealth}=require("../lib/appointment-dispatch");
   assert.equal(publicHealth({lastScheduledSuccessAt:100000,lastManualAt:100000},100001).automaticHealthy,false);
-  assert.equal(publicHealth({lastAutomaticSuccessAt:100000,lastAutomaticSource:"netlify"},100001).automaticHealthy,true);
+  assert.equal(publicHealth({lastAutomaticSuccessAt:100000,lastAutomaticSource:"external"},100001).automaticHealthy,true);
 });
 test("manual dispatch does not record an automatic success",async()=>{
   const {dispatch}=require("../lib/appointment-dispatch");
   let d={};const db={collection:()=>({doc:()=>({})}),runTransaction:async fn=>fn({get:async()=>({data:()=>d}),set:(_,value)=>{d={...d,...value};},update:(_,value)=>{d={...d,...value};}})};
   const args={db,owner:"owner",connection:async()=>({token:"dummy",chat:"dummy"}),runDue:async()=>({sent:0,failed:0,uncertain:0})};
   await dispatch({...args,source:"manual",now:100000});assert.equal(d.lastManualAt,100000);assert.equal(d.lastAutomaticSuccessAt,undefined);
-  await dispatch({...args,source:"netlify",now:150000});assert.equal(d.lastAutomaticSource,"netlify");assert.ok(d.lastAutomaticSuccessAt);
+  await dispatch({...args,source:"external",now:150000});assert.equal(d.lastAutomaticSource,"external");assert.ok(d.lastAutomaticSuccessAt);
+});
+
+test("external scheduler credentials are strict, hashed, and revocable",()=>{
+  const {hash,matches}=require("../lib/appointment-scheduler-credential");
+  const token="taurus_cron_"+require("node:crypto").randomBytes(32).toString("base64url");
+  assert.equal(matches(token,{hash:hash(token),enabled:true}),true);
+  assert.equal(matches(token,{hash:hash(token),enabled:false}),false);
+  assert.equal(matches("Bearer "+token,{hash:hash(token),enabled:true}),false);
+  assert.equal(matches(token,{hash:"0".repeat(64),enabled:true}),false);
+  assert.equal(matches(token,undefined),false);
+});
+test("scheduler key generation keeps only a digest and permits revocation",async()=>{
+  const C=require("../lib/appointment-scheduler-credential");let data;
+  const ref={get:async()=>({data:()=>data}),set:async value=>{data=value;}};
+  const db={collection:()=>({doc:()=>ref}),runTransaction:async fn=>fn({get:()=>ref.get(),set:(_,value)=>{data=value;}})};
+  const result=await C.issue(db,"test",100000);
+  assert.equal(data.enabled,true);assert.notEqual(data.hash,result.authorization);assert.equal(JSON.stringify(data).includes(result.authorization),false);
+  assert.equal(await C.authorize(db,"test",{headers:{authorization:result.authorization}}),true);
+  await assert.rejects(C.issue(db,"test",100001));
+  await C.revoke(db,"test");assert.equal(await C.authorize(db,"test",{headers:{authorization:result.authorization}}),false);
 });
