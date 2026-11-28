@@ -123,3 +123,9 @@ test("web review requires pending owner suggestion and atomically consumes it",a
  assert.equal([...docs.keys()].filter(k=>k.startsWith("personal_appointments/")).length,1);
  }finally{if(oldKey===undefined)delete process.env.TAURUS_MAIL_KEY;else process.env.TAURUS_MAIL_KEY=oldKey;}
 });
+
+test("ticket purchase timestamp must not be interpreted as departure",()=>{
+ const a=P.extract("Turkish Airlines - Online Ticket - Information Message","Transaction date: 26 November 2026 23:19 (GMT +03)\nFlight details\nPlease view Manage booking page for detailed information regarding your flight.",now);
+ assert.equal(a.kind,"flight");assert.equal(a.date,null);assert.equal(a.time,null);
+ assert.match(a.reviewReason,/original ticket or PDF/);
+});
