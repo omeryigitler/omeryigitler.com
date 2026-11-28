@@ -585,6 +585,20 @@ module.exports = async (req, res) => {
   try {
     const callbackQuery = req.body?.callback_query;
 
+    if (typeof callbackQuery?.data==="string"&&callbackQuery.data.startsWith("mail_")) {
+      if(process.env.VERCEL_ENV!=="production"||process.env.TAURUS_MAIL_ENABLED!=="true")return res.status(200).send("OK");
+      const A=require("../lib/mail-suggestion-approval"),parsed=A.decode(callbackQuery.data);
+      const owner=require("../lib/appointment-owner").configuredOwnerUid(),chat=String(process.env.TELEGRAM_CHAT_ID||"").trim();
+      if(!owner||!parsed||!chat||!A.privateSender(callbackQuery,chat))return res.status(200).send("OK");
+      try{
+        await require("../lib/appointment-connection").requireVerified(owner);
+        await answerCallback(callbackQuery,"Checking suggestion");
+        const message=await A.act(db,owner,parsed.action,parsed.id);
+        await telegram("sendMessage",{chat_id:chat,text:message});
+      }catch(_){await telegram("sendMessage",{chat_id:chat,text:"Suggestion could not be processed. Review it in your private Appointments workspace."}).catch(()=>{});}
+      return res.status(200).send("OK");
+    }
+
     if (callbackQuery?.data?.startsWith("auth_")) {
       await handleAuthCallback(callbackQuery);
       return res.status(200).send("OK");

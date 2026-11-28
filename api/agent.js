@@ -106,6 +106,7 @@ function publicError(error) {
 }
 
 module.exports = async function handler(req, res) {
+  if(req.method==="GET"&&!req.query?.action&&/^taurusmail_[a-f0-9]{64}$/.test(String(req.query?.state||"")))return require("../lib/mail-suggestions").callback(req,res);
   const action = String(req.query?.action || "").trim().toLowerCase();
   if (action.startsWith("appointment-")) return require("../lib/appointments-api").handle(req, res, action, { sendJson, readJson, publicError });
   const getActions = new Set(["status", "todos", "agenda", "studio-status", "studio-records", "studio-pricing-config", "studio-runner-status", "studio-workflow", "studio-workflow-file"]);
