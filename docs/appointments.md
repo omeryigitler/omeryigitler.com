@@ -15,3 +15,6 @@ Telegram ownership is confirmed once by a six-digit code sent only to the config
 
 ### Gateway identity correction
 The primary administrator has two provider-specific Firebase subjects minted by the existing Gateway: `passkey_admin_primary` and `telegram_admin_primary`. Only a revoked-checked Gateway session with both admin claims and one of these exact UIDs may access appointments. The existing configured owner UID remains the stable Firestore document namespace, not an authentication allowlist. No data migration or secret changes are needed. Telegram verification records the authenticated Gateway UID and checks that this Firebase account remains active and has not been revoked since verification. A legacy verification without this binding requires verification again. Other administrator or Agent IDs are denied.
+
+### Dispatch diagnostics
+A main-branch push changing the workflow or dispatch module triggers a diagnostic run. The workflow logs counts only. The private health endpoint records last automated success separately from authenticated page fallback. The page fallback is not an independent scheduler. A server lease limits overlapping dispatches. The five-minute GitHub schedule is best effort.

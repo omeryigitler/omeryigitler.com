@@ -3,6 +3,11 @@ on:
   schedule:
     - cron: '*/5 * * * *'
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/appointment-reminders.yml'
+      - 'lib/appointment-dispatch.js'
 permissions:
   id-token: write
   contents: read
@@ -21,6 +26,8 @@ jobs:
           set -euo pipefail
           token="$(curl --silent --show-error --fail --max-time 10 --header "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=https%3A%2F%2Fomeryigitler.com%2Ftaurus-appointment-scheduler" | jq -er .value)"
           echo "::add-mask::$token"
-          curl --silent --show-error --fail --max-time 55 --output /dev/null \
+          result="$(curl --silent --show-error --fail --max-time 55 \
             --header "Authorization: Bearer $token" \
-            'https://omeryigitler.com/api/agent?action=appointment-cron'
+            'https://omeryigitler.com/api/agent?action=appointment-cron')"
+          printf '%s' "$result" | jq -e '{ok,sent,failed,uncertain,skipped}'
+          printf '%s' "$result" | jq -e '.ok == true and (.failed // 0) == 0 and (.uncertain // 0) == 0 and .skipped != "telegram_verification_required"' >/dev/null
