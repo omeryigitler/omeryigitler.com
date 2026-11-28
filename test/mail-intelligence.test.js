@@ -25,3 +25,19 @@ test("mail OAuth read-only scopes reject sending and modifying",()=>{
  assert.equal(C.scopeAllowed("outlook","Mail.Read Mail.Send"),false);
  assert.equal(C.scopeAllowed("outlook","Mail.ReadWrite"),false);
 });
+
+test("Malta in footer does not establish timezone",()=>assert.equal(P.extract("Appointment","Date: 2026-12-12\nTime: 14:30\nOffice: Malta",now).date,null));
+test("explicit departure offset is converted to Malta time for review only",()=>{
+ const a=P.extract("Turkish Airlines e-ticket","Route: IST -> MLA\nDeparture: 2026-12-12T14:30+03:00",now);
+ assert.equal(a.route,"IST → MLA");assert.equal(a.date,"2026-12-12");assert.equal(a.time,"12:30");
+ assert.equal(require("../lib/mail-suggestion-approval").offeredOffset(a,now),null);
+});
+test("Telegram suggestion callbacks are compact and private-chat restricted",()=>{
+ const A=require("../lib/mail-suggestion-approval"),id="a".repeat(64),value=A.encode("add",id);
+ assert.ok(Buffer.byteLength(value)<=64);assert.deepEqual(A.decode(value),{action:"add",id});
+ assert.equal(A.decode("mail_add:bad"),null);
+ assert.equal(A.privateSender({message:{chat:{type:"private",id:123}},from:{id:123}},"123"),true);
+ assert.equal(A.privateSender({message:{chat:{type:"group",id:123}},from:{id:123}},"123"),false);
+ assert.equal(A.privateSender({message:{chat:{type:"private",id:123}},from:{id:456}},"123"),false);
+ assert.equal(A.offeredOffset({kind:"appointment",title:"Meeting",date:"2026-12-12",time:"14:30"},now),1440);
+});
