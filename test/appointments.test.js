@@ -92,3 +92,30 @@ test("scheduler key generation keeps only a digest and permits revocation",async
   await assert.rejects(C.issue(db,"test",100001));
   await C.revoke(db,"test");assert.equal(await C.authorize(db,"test",{headers:{authorization:result.authorization}}),false);
 });
+
+test("appointment Telegram layout preserves Malta date, time and reminder",()=>{
+  const {reminderMessage}=require("../lib/appointment-telegram-message");
+  const p=reminderMessage({title:"Meeting",startsAt:Date.parse("2026-11-28T20:57:00Z"),location:"Sliema"},{minutes:15});
+  assert.ok(p.text.startsWith("<b>TAURUS OS // APPOINTMENT REMINDER</b>\n\n<b>Meeting</b>"));
+  assert.ok(p.text.includes("Saturday, 28 November 2026"));
+  assert.ok(p.text.includes("21:57 (Malta)"));
+  assert.ok(p.text.includes("15 minutes before"));
+  assert.ok(p.text.includes("Sliema"));
+  assert.equal(p.parse_mode,"HTML");
+  assert.equal(p.link_preview_options.is_disabled,true);
+  assert.equal(p.reply_markup.inline_keyboard.length,1);
+  assert.equal(p.reply_markup.inline_keyboard[0].length,1);
+  assert.equal(p.reply_markup.inline_keyboard[0][0].url,"https://start.omeryigitler.com/appointments");
+  assert.equal(p.text.includes("https://"),false);
+});
+test("appointment Telegram user text cannot inject markup",()=>{
+  const {reminderMessage,offsetLabel}=require("../lib/appointment-telegram-message");
+  const p=reminderMessage({title:'<b>Fake</b> &\nextra',location:'<a href="x">bad</a>',startsAt:Date.parse("2026-07-01T10:00:00Z")},{minutes:1500});
+  assert.ok(p.text.includes("&lt;b&gt;Fake&lt;/b&gt; &amp; extra"));
+  assert.ok(!p.text.includes('<a href='));
+  assert.ok(p.text.includes("12:00 (Malta)"));
+  assert.equal(offsetLabel(1500),"1 day, 1 hour before");
+  assert.equal(offsetLabel(0),"At appointment time");
+  const noLocation=reminderMessage({title:"Meeting",startsAt:Date.parse("2026-11-28T20:57:00Z")},{minutes:15});
+  assert.ok(!noLocation.text.includes("Location:"));
+});
