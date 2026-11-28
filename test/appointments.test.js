@@ -1,0 +1,17 @@
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const {wallTime,validate,nextDue,reminderOffsets,isAppointmentCommand}=require("../lib/appointments-core");
+test("Malta winter and summer conversion",()=>{assert.equal(new Date(wallTime("2027-01-03","14:30")).toISOString(),"2027-01-03T13:30:00.000Z");assert.equal(new Date(wallTime("2027-07-03","14:30")).toISOString(),"2027-07-03T12:30:00.000Z");});
+test("invalid calendar and DST",()=>{assert.throws(()=>wallTime("2027-02-30","10:00"));assert.throws(()=>wallTime("2027-03-28","02:30"));assert.throws(()=>wallTime("2027-10-31","02:30"));});
+test("reminders and past times",()=>{const now=Date.parse("2027-01-01T10:00:00Z");const a=validate({title:"Dentist",date:"2027-01-02",time:"10:00",reminderMinutes:[1440,60,60]},now);assert.equal(a.reminders.length,2);assert.equal(a.reminders[0].state,"skipped");assert.equal(nextDue(a.reminders),a.startsAt-3600000);});
+test("English and Turkish offsets",()=>{assert.deepEqual(reminderOffsets("remind me 1 day before and 2 hours before"),[1440,120]);assert.deepEqual(reminderOffsets("1 gün önceden bildir"),[1440]);assert.equal(isAppointmentCommand("randevu oluştur"),true);});
+test("bad reminder values",()=>assert.throws(()=>validate({title:"A",date:"2027-01-01",time:"12:00",reminderMinutes:[-1]},0)));
+
+test("combined reminder offsets",()=>assert.deepEqual(reminderOffsets("one day and two hours before"),[1440,120]));
+
+test("monthly recurrence clamps short months and preserves original day",()=>{const {recurrenceDates}=require("../lib/appointments-core");assert.deepEqual(recurrenceDates("2027-01-31",{frequency:"monthly",count:3}),["2027-01-31","2027-02-28","2027-03-31"]);assert.throws(()=>recurrenceDates("2027-01-31",{frequency:"monthly",count:25}));});
+
+test("OIDC scope is exact",()=>{const {validClaims}=require("../lib/appointment-oidc");const c={iss:"https://token.actions.githubusercontent.com",aud:"https://omeryigitler.com/taurus-appointment-scheduler",repository:"omeryigitler/omeryigitler.com",repository_id:"1116585867",repository_owner_id:"138784969",ref:"refs/heads/main",workflow_ref:"omeryigitler/omeryigitler.com/.github/workflows/appointment-reminders.yml@refs/heads/main",event_name:"schedule",iat:1000,exp:1300};assert.equal(validClaims(c,1010),true);for(const patch of [{ref:"refs/heads/feature"},{event_name:"pull_request"},{repository_id:"0"},{aud:"wrong"},{exp:1001}])assert.equal(validClaims({...c,...patch},1010),false);});
+test("appointment matching rejects ambiguous titles and invalid IDs",()=>{const {matchAppointment,validateChange}=require("../lib/appointments-manage");const items=[{id:"a",title:"Dentist"},{id:"b",title:"Dentist"}];assert.equal(matchAppointment(items,"Dentist"),null);assert.equal(validateChange({action:"cancel",id:"other"},items),null);assert.equal(validateChange({action:"edit",id:"a",time:"15:00"},items).patch.time,"15:00");});
+
+test("Telegram verification codes are strict and salted",()=>{const {digest,codeMatches}=require("../lib/appointment-connection");const hash=digest("salt","123456");assert.equal(codeMatches("salt","123456",hash),true);assert.equal(codeMatches("salt","123455",hash),false);assert.equal(codeMatches("salt","1234567",hash),false);assert.equal(codeMatches("other","123456",hash),false);});

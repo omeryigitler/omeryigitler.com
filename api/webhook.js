@@ -449,6 +449,18 @@ async function handleTelegramMessage(message, model) {
     }
   }
 
+  if (message.text && require("../lib/appointments-core").isAppointmentCommand(message.text)) {
+    let reply;
+    try { reply = await require("../lib/appointments-api").telegramCommand(message); }
+    catch (error) { reply = error?.statusCode === 400 || error?.statusCode === 409 ? error.message : "The appointment command could not be completed. Try Start Page."; }
+    if (reply) {
+      // Do not log Telegram SDK errors containing a bot URL.
+      try { await telegram("sendMessage", { chat_id: chatId, text: reply.slice(0, 3500) }); }
+      catch (_) { console.warn("Appointment command response could not be delivered."); }
+    }
+    return;
+  }
+
   if (message.voice) {
     if (!model) {
       await telegram("sendMessage", {
