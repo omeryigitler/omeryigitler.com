@@ -15,3 +15,30 @@ test("OIDC scope is exact",()=>{const {validClaims}=require("../lib/appointment-
 test("appointment matching rejects ambiguous titles and invalid IDs",()=>{const {matchAppointment,validateChange}=require("../lib/appointments-manage");const items=[{id:"a",title:"Dentist"},{id:"b",title:"Dentist"}];assert.equal(matchAppointment(items,"Dentist"),null);assert.equal(validateChange({action:"cancel",id:"other"},items),null);assert.equal(validateChange({action:"edit",id:"a",time:"15:00"},items).patch.time,"15:00");});
 
 test("Telegram verification codes are strict and salted",()=>{const {digest,codeMatches}=require("../lib/appointment-connection");const hash=digest("salt","123456");assert.equal(codeMatches("salt","123456",hash),true);assert.equal(codeMatches("salt","123455",hash),false);assert.equal(codeMatches("salt","1234567",hash),false);assert.equal(codeMatches("other","123456",hash),false);});
+
+test("primary Gateway subjects share the existing private appointment namespace",()=>{
+  const {resolveGatewayOwner}=require("../lib/appointment-owner");
+  const env={AGENT_ADMIN_UIDS:"existing-agent-uid"};
+  const actor=uid=>({id:uid,uid,source:"gateway",role:"admin"});
+  assert.equal(resolveGatewayOwner(actor("passkey_admin_primary"),env),"existing-agent-uid");
+  assert.equal(resolveGatewayOwner(actor("telegram_admin_primary"),env),"existing-agent-uid");
+  assert.equal(resolveGatewayOwner(actor("existing-agent-uid"),env),null);
+  assert.equal(resolveGatewayOwner(actor("other_admin_primary"),env),null);
+  assert.equal(resolveGatewayOwner({...actor("passkey_admin_primary"),source:"api_secret"},env),null);
+  assert.equal(resolveGatewayOwner({...actor("passkey_admin_primary"),role:"user"},env),null);
+  assert.equal(resolveGatewayOwner({...actor("passkey_admin_primary"),uid:"other"},env),null);
+  assert.equal(resolveGatewayOwner(actor("passkey_admin_primary"),{AGENT_ADMIN_UIDS:"a,b"}),null);
+});
+test("Telegram verification is bound to an active primary Gateway subject",async()=>{
+  const {isVerifiedConnection}=require("../lib/appointment-connection");
+  const cfg={fingerprint:"fingerprint"},data={verifiedFingerprint:"fingerprint",verifiedBy:"passkey_admin_primary",verifiedAt:200000};
+  const auth=user=>({getUser:async()=>user});
+  const user={uid:"passkey_admin_primary",disabled:false,tokensValidAfterTime:new Date(100000).toISOString()};
+  assert.equal(await isVerifiedConnection(data,cfg,auth(user)),true);
+  assert.equal(await isVerifiedConnection({...data,verifiedBy:"other"},cfg,auth(user)),false);
+  assert.equal(await isVerifiedConnection({...data,verifiedFingerprint:"wrong"},cfg,auth(user)),false);
+  assert.equal(await isVerifiedConnection({...data,verifiedBy:undefined},cfg,auth(user)),false);
+  assert.equal(await isVerifiedConnection(data,cfg,auth({...user,disabled:true})),false);
+  assert.equal(await isVerifiedConnection(data,cfg,auth({...user,tokensValidAfterTime:new Date(300000).toISOString()})),false);
+  assert.equal(await isVerifiedConnection(data,cfg,{getUser:async()=>{throw Error("missing");}}),false);
+});
