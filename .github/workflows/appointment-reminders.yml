@@ -1,0 +1,27 @@
+name: Taurus appointment reminders
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: taurus-appointment-reminders
+  cancel-in-progress: false
+jobs:
+  dispatch:
+    if: ${{ vars.TAURUS_REMINDERS_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Dispatch due reminders
+        env:
+          TAURUS_CRON_SECRET: ${{ secrets.TAURUS_APPOINTMENT_CRON_SECRET }}
+        run: |
+          if [ -z "$TAURUS_CRON_SECRET" ]; then
+            echo "Configure the appointment scheduler secret."
+            exit 1
+          fi
+          curl --silent --show-error --fail --max-time 55 --output /dev/null \
+            --header "Authorization: Bearer $TAURUS_CRON_SECRET" \
+            'https://omeryigitler.com/api/agent?action=appointment-cron'
