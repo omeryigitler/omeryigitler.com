@@ -71,3 +71,10 @@ test("Telegram approval is one-time, owner-bound, and creates only after explici
  assert.equal([...docs.keys()].filter(k=>k.startsWith("personal_appointments/")).length,1);
  }finally{if(oldKey===undefined)delete process.env.TAURUS_MAIL_KEY;else process.env.TAURUS_MAIL_KEY=oldKey;}
 });
+
+test("personal Outlook app uses consumers authority for both OAuth endpoints",()=>{
+ assert.equal(C.SPECS.outlook.auth,"https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize");
+ assert.equal(C.SPECS.outlook.token,"https://login.microsoftonline.com/consumers/oauth2/v2.0/token");
+ assert.equal(C.SPECS.outlook.scope,"https://graph.microsoft.com/Mail.Read offline_access");
+ assert.equal(C.SPECS.gmail.scope,"https://www.googleapis.com/auth/gmail.readonly");
+});
