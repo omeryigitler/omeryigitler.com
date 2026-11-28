@@ -13,7 +13,7 @@ jobs:
   dispatch:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
     steps:
       - name: Dispatch due reminders
         shell: bash
@@ -24,3 +24,6 @@ jobs:
           curl --silent --show-error --fail --max-time 55 --output /dev/null \
             --header "Authorization: Bearer $token" \
             'https://omeryigitler.com/api/agent?action=appointment-cron'
+          curl --silent --show-error --fail --max-time 45 --output /dev/null \
+            --header "Authorization: Bearer $token" \
+            'https://omeryigitler.com/api/agent?action=appointment-mail-cron'
