@@ -154,23 +154,13 @@ test("inbox contextual classifier detects unlabelled personal proposals and dead
  assert.equal(delayed.date,"2026-11-29");
  assert.equal(I.classify("Hi","Let's meet tomorrow at 15:00 or 16:00.",received,received).time,null);
 });
-test("shared inbox budget is capped at 100 reservations across providers and checks scan mode",async()=>{
- const B=require("../lib/mail-inbox-quota"),docs=new Map();
- let tail=Promise.resolve();
- const db={collection:name=>({doc:key=>({key:name+"/"+key,get:async()=>({data:()=>docs.get(name+"/"+key)}),set:async value=>docs.set(name+"/"+key,value)})}),runTransaction(fn){
-  const run=tail.then(()=>fn({get:async r=>({data:()=>docs.get(r.key)}),set:(r,value)=>docs.set(r.key,value)}));
-  tail=run.catch(()=>{});return run;
- }};
- assert.equal(await B.reserve(db,"owner","inbox",now),"mode_changed");
- await B.setMode(db,"owner","inbox");
- const permits=await Promise.all(Array.from({length:105},()=>B.reserve(db,"owner","inbox",now)));
- assert.equal(permits.filter(p=>p==="reserved").length,100);
- assert.equal(permits.filter(p=>p==="limit").length,5);
- assert.equal((await B.usage(db,"owner",now)).used,100);
- assert.equal((await B.usage(db,"owner",now+86400000)).used,0);
- await B.setMode(db,"owner","folder");
- assert.equal(await B.reserve(db,"owner","inbox",now),"mode_changed");
- assert.equal(await B.reserve(db,"owner","folder",now),"limit");
+test("inbox monitoring is opt-in and can be reverted",async()=>{
+ const S=require("../lib/mail-inbox-settings"),docs=new Map();
+ const db={collection:name=>({doc:key=>({get:async()=>({data:()=>docs.get(name+"/"+key)}),set:async value=>docs.set(name+"/"+key,value)})})};
+ assert.equal((await S.settings(db,"owner")).mode,"folder");
+ await S.setMode(db,"owner","inbox");assert.equal((await S.settings(db,"owner")).mode,"inbox");
+ await S.setMode(db,"owner","folder");assert.equal((await S.settings(db,"owner")).mode,"folder");
+ await assert.rejects(S.setMode(db,"owner","all"));
 });
 test("Gmail inbox mode is bounded and not restricted to subject whitelist",async()=>{
  const calls=[];const mock=async url=>{calls.push(url);return {ok:true,text:async()=>JSON.stringify({messages:[{id:"one"}],nextPageToken:"next"})};};
