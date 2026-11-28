@@ -8,3 +8,5 @@ test("English and Turkish offsets",()=>{assert.deepEqual(reminderOffsets("remind
 test("bad reminder values",()=>assert.throws(()=>validate({title:"A",date:"2027-01-01",time:"12:00",reminderMinutes:[-1]},0)));
 
 test("combined reminder offsets",()=>assert.deepEqual(reminderOffsets("one day and two hours before"),[1440,120]));
+
+test("monthly recurrence clamps short months and preserves original day",()=>{const {recurrenceDates}=require("../lib/appointments-core");assert.deepEqual(recurrenceDates("2027-01-31",{frequency:"monthly",count:3}),["2027-01-31","2027-02-28","2027-03-31"]);assert.throws(()=>recurrenceDates("2027-01-31",{frequency:"monthly",count:25}));});
