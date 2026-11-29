@@ -243,3 +243,13 @@ test("transactional flight notices still work with marketing footers",()=>{
  assert.equal(I.classify("Hi","Let's meet tomorrow at 15:00.",now,now).category,"meeting");
  assert.equal(I.classify("Reminder","Your subscription expires in 7 days.",now,now).category,"expiration");
 });
+
+test("Netlify mail is excluded by sender domain, not by subject or display name",()=>{
+ const F=require("../lib/mail-intent-filter");
+ assert.equal(F.excludedSender({sender:"Netlify team@netlify.com"}),true);
+ assert.equal(F.excludedSender({sender:"Netlify <team@netlify.com>"}),true);
+ assert.equal(F.excludedSender({sender:"Netlify",senderAddress:"notifications@updates.netlify.com"}),true);
+ assert.equal(F.excludedSender({sender:"Netlify <person@example.com>"}),false);
+ assert.equal(F.excludedSender({sender:"person@example.com",subject:"Netlify meeting tomorrow"}),false);
+ assert.equal(F.excludedSender({sender:"team@netlify.com.example.com"}),false);
+});
