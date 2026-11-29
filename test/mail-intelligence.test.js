@@ -253,3 +253,38 @@ test("Netlify mail is excluded by sender domain, not by subject or display name"
  assert.equal(F.excludedSender({sender:"person@example.com",subject:"Netlify meeting tomorrow"}),false);
  assert.equal(F.excludedSender({sender:"team@netlify.com.example.com"}),false);
 });
+
+test("single decision boundary rejects unrelated, historical, marketing and operational mail",()=>{
+ const D=require("../lib/mail-action-decision");
+ const negatives=[
+ ["Weekly status","Build failed. Deployment scheduled for tomorrow at 15:00."],
+ ["Service update","Your team has used all available credits. Upgrade to restore full service."],
+ ["Meeting report","Yesterday's meeting was productive. Our next newsletter arrives Friday."],
+ ["New article","This article describes how to book an appointment on December 15."],
+ ["Your order has shipped","Delivery date: 2026-12-15. Track your package."],
+ ["Flight deals","Save 20% on international flights. Offer valid until December 15."],
+ ["Reminder","No action required. Your appointment is not a booking confirmation."],
+ ["Hi","Thanks for your message.\nOn Monday someone wrote:\nLet's meet tomorrow at 15:00."],
+ ["Update","The meeting room is available on Friday."],
+ ["Account update","Your deployment credits expire soon. Upgrade to restore service."],
+ ["News","Flight bookings are available."],
+ ["System notification","A new workflow run is scheduled on Monday."],
+ ["Appointment tips","Book an appointment today for our special offer."]
+ ];
+ for(const [subject,body] of negatives)assert.equal(D.decide({subject,receivedAt:now},body,now),null,subject);
+ const positives=[
+ ["Hi","Yarın 15:00'te Valletta'da kahve içmek için buluşalım mı?","meeting"],
+ ["Coffee tomorrow?","Are you free to meet tomorrow at 15:00 in Sliema for coffee?","meeting"],
+ ["Appointment","Appointment date: 12 December 2026\nAppointment time: 14:30 (Malta)","meeting"],
+ ["Membership renewal","We will be expecting you on Monday 30th November to renew your membership.","meeting"],
+ ["Renewal","Your domain will expire on December 15.","expiration"],
+ ["Reminder","Your subscription expires in 7 days.","expiration"],
+ ["Update","Your insurance expires next month.","expiration"],
+ ["Update","Your payment is due on Monday.","deadline"],
+ ["Documents","Please submit your documents by Friday.","deadline"],
+ ["Turkish Airlines - Online Ticket - Information Message","Flight details. Manage booking.","flight"],
+ ["Your flight has been cancelled","Your booking has been cancelled.","change"],
+ ["Hi","Let's cancel tomorrow's meeting.","change"]
+ ];
+ for(const [subject,body,category] of positives)assert.equal(D.decide({subject,receivedAt:now},body,now)?.category,category,subject);
+});
