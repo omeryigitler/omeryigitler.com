@@ -198,3 +198,18 @@ test("expiration reminder distinguishes chosen time from original date-only noti
  const m=R.reminderMessage({category:"expiration",dateOnly:true,title:"Domain expiration",startsAt:Date.parse("2026-12-15T08:00:00Z")},{minutes:0});
  assert.match(m.text,/EXPIRATION REMINDER/);assert.match(m.text,/Reminder reference time/);assert.match(m.text,/At selected reminder time/);
 });
+
+test("notification includes mailbox, safe sender, subject and received time",()=>{
+ const S=require("../lib/mail-notification-source");
+ const source=S.sourceInfo({sender:"Example Team <person@example.test>",subject:"Your subscription expires in 7 days"});
+ assert.equal(source.sender,"Example Team");assert.equal(source.subject,"Your subscription expires in 7 days");
+ const m=S.notification({title:"Subscription renewal",source,category:"expiration",date:"2026-12-05",reviewReason:"Verify deadline."},"outlook",now);
+ assert.match(m,/Mailbox: Outlook/);assert.match(m,/From: Example Team/);assert.match(m,/Subject: Your subscription expires in 7 days/);assert.match(m,/Received:/);assert.ok(!m.includes("person@example.test"));
+ assert.equal(S.sourceInfo({subject:"Your password reset code"}).subject,null);
+});
+test("generic availability and appointment marketing without a concrete request do not alert",()=>{
+ const I=require("../lib/mail-inbox-context");
+ assert.equal(I.classify("Newsletter","Coffee is available now. Book an appointment for our special offer.",now,now),null);
+ assert.equal(I.classify("Update","Appointments are available.",now,now),null);
+ assert.equal(I.classify("Hi","Yarın 15:00'te buluşalım mı?",now,now).category,"meeting");
+});
