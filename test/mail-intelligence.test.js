@@ -225,3 +225,66 @@ test("meeting details distinguish purpose and explicit location, including Gmail
  const m=S.notification({...x,title:"<Coffee>",source:{sender:"A & B",subject:"Coffee tomorrow?"}},"gmail",received);
  assert.match(m,/&lt;Coffee&gt;/);assert.match(m,/A &amp; B/);assert.match(m,/Monday, 30 November 2026/);assert.match(m,/Sliema/);assert.match(m,/15:00/);
 });
+
+test("airline marketing is not a flight reservation",()=>{
+ const I=require("../lib/mail-inbox-context");
+ const subject="Enjoy an exclusive 20% discount on international flights!";
+ const body="Book now and save on flights. Offer valid until 15 December 2026.";
+ assert.equal(P.extract(subject,body,now),null);
+ assert.equal(I.classify(subject,body,now,now),null);
+ assert.equal(P.extract("Cheap flights to Malta","Explore our destinations.",now),null);
+ assert.equal(P.extract("Uçuşlarda %20 indirim","Kampanya 15 Aralık 2026 tarihine kadar geçerli.",now),null);
+});
+test("transactional flight notices still work with marketing footers",()=>{
+ assert.equal(P.extract("Turkish Airlines - Online Ticket - Information Message","Flight details\nManage booking\nSpecial offer",now).kind,"flight");
+ assert.equal(P.extract("Your flight has been cancelled","Your booking has been cancelled.",now).kind,"notice");
+ assert.equal(P.extract("Flight booking","Route: IST -> MLA\nDeparture: 2026-12-12T14:30+03:00",now).kind,"flight");
+ const I=require("../lib/mail-inbox-context");
+ assert.equal(I.classify("Hi","Let's meet tomorrow at 15:00.",now,now).category,"meeting");
+ assert.equal(I.classify("Reminder","Your subscription expires in 7 days.",now,now).category,"expiration");
+});
+
+test("Netlify mail is excluded by sender domain, not by subject or display name",()=>{
+ const F=require("../lib/mail-intent-filter");
+ assert.equal(F.excludedSender({sender:"Netlify team@netlify.com"}),true);
+ assert.equal(F.excludedSender({sender:"Netlify <team@netlify.com>"}),true);
+ assert.equal(F.excludedSender({sender:"Netlify",senderAddress:"notifications@updates.netlify.com"}),true);
+ assert.equal(F.excludedSender({sender:"Netlify <person@example.com>"}),false);
+ assert.equal(F.excludedSender({sender:"person@example.com",subject:"Netlify meeting tomorrow"}),false);
+ assert.equal(F.excludedSender({sender:"team@netlify.com.example.com"}),false);
+});
+
+test("single decision boundary rejects unrelated, historical, marketing and operational mail",()=>{
+ const D=require("../lib/mail-action-decision");
+ const negatives=[
+ ["Weekly status","Build failed. Deployment scheduled for tomorrow at 15:00."],
+ ["Service update","Your team has used all available credits. Upgrade to restore full service."],
+ ["Meeting report","Yesterday's meeting was productive. Our next newsletter arrives Friday."],
+ ["New article","This article describes how to book an appointment on December 15."],
+ ["Your order has shipped","Delivery date: 2026-12-15. Track your package."],
+ ["Flight deals","Save 20% on international flights. Offer valid until December 15."],
+ ["Reminder","No action required. Your appointment is not a booking confirmation."],
+ ["Hi","Thanks for your message.\nOn Monday someone wrote:\nLet's meet tomorrow at 15:00."],
+ ["Update","The meeting room is available on Friday."],
+ ["Account update","Your deployment credits expire soon. Upgrade to restore service."],
+ ["News","Flight bookings are available."],
+ ["System notification","A new workflow run is scheduled on Monday."],
+ ["Appointment tips","Book an appointment today for our special offer."]
+ ];
+ for(const [subject,body] of negatives)assert.equal(D.decide({subject,receivedAt:now},body,now),null,subject);
+ const positives=[
+ ["Hi","Yarın 15:00'te Valletta'da kahve içmek için buluşalım mı?","meeting"],
+ ["Coffee tomorrow?","Are you free to meet tomorrow at 15:00 in Sliema for coffee?","meeting"],
+ ["Appointment","Appointment date: 12 December 2026\nAppointment time: 14:30 (Malta)","meeting"],
+ ["Membership renewal","We will be expecting you on Monday 30th November to renew your membership.","meeting"],
+ ["Renewal","Your domain will expire on December 15.","expiration"],
+ ["Reminder","Your subscription expires in 7 days.","expiration"],
+ ["Update","Your insurance expires next month.","expiration"],
+ ["Update","Your payment is due on Monday.","deadline"],
+ ["Documents","Please submit your documents by Friday.","deadline"],
+ ["Turkish Airlines - Online Ticket - Information Message","Flight details. Manage booking.","flight"],
+ ["Your flight has been cancelled","Your booking has been cancelled.","change"],
+ ["Hi","Let's cancel tomorrow's meeting.","change"]
+ ];
+ for(const [subject,body,category] of positives)assert.equal(D.decide({subject,receivedAt:now},body,now)?.category,category,subject);
+});
