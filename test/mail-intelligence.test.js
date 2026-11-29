@@ -78,3 +78,123 @@ test("personal Outlook app uses consumers authority for both OAuth endpoints",()
  assert.equal(C.SPECS.outlook.scope,"https://graph.microsoft.com/Mail.Read offline_access");
  assert.equal(C.SPECS.gmail.scope,"https://www.googleapis.com/auth/gmail.readonly");
 });
+
+test("scan diagnostics expose only safe stage, code and numeric status",()=>{
+ assert.deepEqual(C.scanDiagnostic("folder",{code:"mail_provider_error",providerStatus:403,message:"private token"}),{stage:"folder",code:"mail_provider_error",httpStatus:403});
+ assert.deepEqual(C.scanDiagnostic("private text",{code:"secret",providerStatus:"secret"}),{stage:"unknown",code:"scan_failed",httpStatus:null});
+});
+test("mail request errors capture HTTP status without exposing response body",async()=>{
+ await assert.rejects(C.request("https://example.com",{},async()=>({ok:false,status:403,text:async()=>{throw Error("Do not read error body");}})),e=>e.providerStatus===403&&e.code==="mail_provider_error");
+});
+
+test("membership visit requires a confirmed date and never invents time",()=>{
+ const subject="Membership renewal";
+ assert.ok(C.subjectCandidate(subject));
+ const a=P.extract(subject,"Our team will be expecting you on Monday 30th November to renew your membership.",now);
+ assert.equal(a.title,"Upcoming visit");assert.equal(a.date,"2026-11-30");assert.equal(a.time,null);
+ assert.equal(P.extract(subject,"Special offer on memberships, buy today.",now),null);
+ assert.equal(P.extract(subject,"We will be expecting you on Tuesday 30 November.",now),null);
+ assert.equal(require("../lib/mail-suggestion-approval").offeredOffset(a,now),null);
+});
+
+test("membership subject with second-year qualifier is eligible",()=>{
+ const subject="Membership second-year renewal";
+ assert.ok(C.subjectCandidate(subject));
+ const a=P.extract(subject,"We will be expecting you on Monday 30th November to renew your membership.",now);
+ assert.equal(a.date,"2026-11-30");assert.equal(a.time,null);
+});
+
+test("web review requires pending owner suggestion and atomically consumes it",async()=>{
+ const A=require("../lib/mail-suggestion-approval");
+ const oldKey=process.env.TAURUS_MAIL_KEY;process.env.TAURUS_MAIL_KEY=require("node:crypto").randomBytes(32).toString("base64url");
+ try{
+ const owner="owner",id="b".repeat(64),path="appointment_mail_suggestions/"+id,docs=new Map();
+ const event={title:"Upcoming visit",kind:"appointment",date:"2026-12-12",time:null};
+ docs.set(path,{owner,provider:"outlook",generation:"g",status:"pending",expiresAt:now+86400000,sealedTitle:C.seal(JSON.stringify(event),owner+":"+id)});
+ docs.set("appointment_mail_connections/"+C.hash(owner+":outlook"),{generation:"g"});
+ const db={collection:name=>({doc:key=>name+"/"+key}),runTransaction:async fn=>fn({get:async k=>({data:()=>docs.get(k),exists:docs.has(k)}),set:(k,v)=>docs.set(k,v),update:(k,v)=>docs.set(k,{...docs.get(k),...v})})};
+ const input={title:"Upcoming visit",date:"2026-12-12",time:"14:30",location:"",notes:"",reminderMinutes:[1440]};
+ await assert.rejects(A.act(db,"other","review",id,now,input));
+ await assert.rejects(A.act(db,owner,"review",id,now,{...input,time:""}));
+ assert.equal(docs.get(path).status,"pending");
+ assert.match(await A.act(db,owner,"review",id,now,input),/Appointment saved/);
+ assert.equal(docs.get(path).status,"accepted");
+ await assert.rejects(A.act(db,owner,"review",id,now,{...input,time:"15:30"}));
+ assert.equal([...docs.keys()].filter(k=>k.startsWith("personal_appointments/")).length,1);
+ }finally{if(oldKey===undefined)delete process.env.TAURUS_MAIL_KEY;else process.env.TAURUS_MAIL_KEY=oldKey;}
+});
+
+test("ticket purchase timestamp must not be interpreted as departure",()=>{
+ const a=P.extract("Turkish Airlines - Online Ticket - Information Message","Transaction date: 26 November 2026 23:19 (GMT +03)\nFlight details\nPlease view Manage booking page for detailed information regarding your flight.",now);
+ assert.equal(a.kind,"flight");assert.equal(a.date,null);assert.equal(a.time,null);
+ assert.match(a.reviewReason,/original ticket or PDF/);
+});
+
+test("inbox contextual classifier detects unlabelled personal proposals and deadlines",()=>{
+ const I=require("../lib/mail-inbox-context");
+ const received=Date.parse("2026-11-28T22:00:00Z");
+ const cases=[
+ ["Hello","Yarın 15:00'te buluşalım mı?","meeting","2026-11-29","15:00"],
+ ["Hi","Are you free for coffee on Friday at 10:30?","meeting","2026-12-04","10:30"],
+ ["Update","Your subscription expires in 7 days.","expiration","2026-12-05",null],
+ ["Renewal","Your domain will expire on December 15.","expiration","2026-12-15",null],
+ ["Update","Your payment is due on Monday.","deadline","2026-11-30",null],
+ ["Bilgi","Aboneliğinizin süresi 7 gün sonra dolacak.","expiration","2026-12-05",null],
+ ["Reminder","Please submit your documents by Friday.","deadline","2026-12-04",null],
+ ["Meeting","Let's cancel tomorrow's meeting.","change","2026-11-29",null]
+ ];
+ for(const [subject,body,category,date,time] of cases){
+  const a=I.classify(subject,body,received,received);
+  assert.equal(a?.category,category,body);assert.equal(a.date,date,body);assert.equal(a.time,time,body);assert.equal(a.reviewRequired,true);
+  assert.equal(require("../lib/mail-suggestion-approval").offeredOffset(a,received),null);
+ }
+ assert.equal(I.classify("Hello","Your verification code is 123456. Meet tomorrow.",received,received),null);
+ assert.equal(I.classify("Newsletter","Shop now! Special offer.",received,received),null);
+ const delayed=I.classify("Hi","Let's meet tomorrow at 15:00.",received,received+3*3600000);
+ assert.equal(delayed.date,"2026-11-29");
+ assert.equal(I.classify("Hi","Let's meet tomorrow at 15:00 or 16:00.",received,received).time,null);
+});
+test("inbox monitoring is opt-in and can be reverted",async()=>{
+ const S=require("../lib/mail-inbox-settings"),docs=new Map();
+ const db={collection:name=>({doc:key=>({get:async()=>({data:()=>docs.get(name+"/"+key)}),set:async value=>docs.set(name+"/"+key,value)})})};
+ assert.equal((await S.settings(db,"owner")).mode,"folder");
+ await S.setMode(db,"owner","inbox");assert.equal((await S.settings(db,"owner")).mode,"inbox");
+ await S.setMode(db,"owner","folder");assert.equal((await S.settings(db,"owner")).mode,"folder");
+ await assert.rejects(S.setMode(db,"owner","all"));
+});
+test("Gmail inbox mode is bounded and not restricted to subject whitelist",async()=>{
+ const calls=[];const mock=async url=>{calls.push(url);return {ok:true,text:async()=>JSON.stringify({messages:[{id:"one"}],nextPageToken:"next"})};};
+ const r=await C.inboxPage("gmail","test",{cutoff:now},mock);
+ assert.equal(r.messages[0].label,"INBOX");assert.equal(r.nextCursor,"next");
+ const u=new URL(calls[0]);assert.equal(u.searchParams.get("labelIds"),"INBOX");assert.equal(u.searchParams.get("maxResults"),"20");
+ const metadata=async()=>({ok:true,text:async()=>JSON.stringify({labelIds:["INBOX"],internalDate:String(now),payload:{headers:[{name:"Subject",value:"Hello"}]}})});
+ assert.equal((await C.inboxMetadata("gmail","test",r.messages[0],metadata)).subject,"Hello");
+});
+
+test("HTML-only Inbox messages can be parsed without script, remote URL or attachment processing",()=>{
+ const P=require("../lib/mail-event-parser"),I=require("../lib/mail-inbox-context");
+ const html="<p>Your domain expires on 15/12/2026.</p><script>Meet tomorrow at 09:00</script><img src='https://invalid.test/tracker'><a href='https://invalid.test/'>Renew</a>";
+ const part={mimeType:"text/html",body:{data:Buffer.from(html).toString("base64url")}};
+ const body=P.inboxMime(part);assert.ok(!body.includes("09:00"));assert.ok(!body.includes("https://"));
+ assert.equal(P.inboxMime({...part,filename:"attachment.html"}),"");
+ const event=I.classify("Notice",body,now,now);assert.equal(event.date,"2026-12-15");assert.equal(event.category,"expiration");
+});
+test("next weekday uses Malta calendar week and ambiguous numeric dates stay unset",()=>{
+ const I=require("../lib/mail-inbox-context"),received=Date.parse("2026-11-29T10:00:00Z");
+ assert.equal(I.classify("Hi","Let's meet next Monday at 15:00.",received,received).date,"2026-11-30");
+ assert.equal(I.extractDate("01/02/2027",received,received),null);
+});
+test("refresh scope may be omitted only for a previously validated refresh flow",async()=>{
+ const C=require("../lib/mail-suggestions-core");
+ const env={TAURUS_MAIL_ENABLED:"true",TAURUS_MAIL_KEY:Buffer.alloc(32,1).toString("base64url"),TAURUS_GMAIL_CLIENT_ID:"test",TAURUS_GMAIL_CLIENT_SECRET:"test"};
+ const fake=data=>async()=>({ok:true,text:async()=>JSON.stringify(data)});
+ assert.equal((await C.tokenRequest("gmail",{grant_type:"refresh_token",refresh_token:"fixture"},fake({access_token:"fixture"}),env)).access_token,"fixture");
+ await assert.rejects(C.tokenRequest("gmail",{grant_type:"authorization_code"},fake({access_token:"fixture"}),env),e=>e.code==="mail_scope_invalid");
+ await assert.rejects(C.tokenRequest("gmail",{grant_type:"refresh_token"},fake({access_token:"fixture",scope:"https://mail.google.com/"}),env),e=>e.code==="mail_scope_invalid");
+});
+
+test("expiration reminder distinguishes chosen time from original date-only notice",()=>{
+ const R=require("../lib/appointment-telegram-message");
+ const m=R.reminderMessage({category:"expiration",dateOnly:true,title:"Domain expiration",startsAt:Date.parse("2026-12-15T08:00:00Z")},{minutes:0});
+ assert.match(m.text,/EXPIRATION REMINDER/);assert.match(m.text,/Reminder reference time/);assert.match(m.text,/At selected reminder time/);
+});
