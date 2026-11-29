@@ -192,3 +192,9 @@ test("refresh scope may be omitted only for a previously validated refresh flow"
  await assert.rejects(C.tokenRequest("gmail",{grant_type:"authorization_code"},fake({access_token:"fixture"}),env),e=>e.code==="mail_scope_invalid");
  await assert.rejects(C.tokenRequest("gmail",{grant_type:"refresh_token"},fake({access_token:"fixture",scope:"https://mail.google.com/"}),env),e=>e.code==="mail_scope_invalid");
 });
+
+test("expiration reminder distinguishes chosen time from original date-only notice",()=>{
+ const R=require("../lib/appointment-telegram-message");
+ const m=R.reminderMessage({category:"expiration",dateOnly:true,title:"Domain expiration",startsAt:Date.parse("2026-12-15T08:00:00Z")},{minutes:0});
+ assert.match(m.text,/EXPIRATION REMINDER/);assert.match(m.text,/Reminder reference time/);assert.match(m.text,/At selected reminder time/);
+});
