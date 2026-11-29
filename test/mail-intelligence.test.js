@@ -170,3 +170,25 @@ test("Gmail inbox mode is bounded and not restricted to subject whitelist",async
  const metadata=async()=>({ok:true,text:async()=>JSON.stringify({labelIds:["INBOX"],internalDate:String(now),payload:{headers:[{name:"Subject",value:"Hello"}]}})});
  assert.equal((await C.inboxMetadata("gmail","test",r.messages[0],metadata)).subject,"Hello");
 });
+
+test("HTML-only Inbox messages can be parsed without script, remote URL or attachment processing",()=>{
+ const P=require("../lib/mail-event-parser"),I=require("../lib/mail-inbox-context");
+ const html="<p>Your domain expires on 15/12/2026.</p><script>Meet tomorrow at 09:00</script><img src='https://invalid.test/tracker'><a href='https://invalid.test/'>Renew</a>";
+ const part={mimeType:"text/html",body:{data:Buffer.from(html).toString("base64url")}};
+ const body=P.inboxMime(part);assert.ok(!body.includes("09:00"));assert.ok(!body.includes("https://"));
+ assert.equal(P.inboxMime({...part,filename:"attachment.html"}),"");
+ const event=I.classify("Notice",body,now,now);assert.equal(event.date,"2026-12-15");assert.equal(event.category,"expiration");
+});
+test("next weekday uses Malta calendar week and ambiguous numeric dates stay unset",()=>{
+ const I=require("../lib/mail-inbox-context"),received=Date.parse("2026-11-29T10:00:00Z");
+ assert.equal(I.classify("Hi","Let's meet next Monday at 15:00.",received,received).date,"2026-11-30");
+ assert.equal(I.extractDate("01/02/2027",received,received),null);
+});
+test("refresh scope may be omitted only for a previously validated refresh flow",async()=>{
+ const C=require("../lib/mail-suggestions-core");
+ const env={TAURUS_MAIL_ENABLED:"true",TAURUS_MAIL_KEY:Buffer.alloc(32,1).toString("base64url"),TAURUS_GMAIL_CLIENT_ID:"test",TAURUS_GMAIL_CLIENT_SECRET:"test"};
+ const fake=data=>async()=>({ok:true,text:async()=>JSON.stringify(data)});
+ assert.equal((await C.tokenRequest("gmail",{grant_type:"refresh_token",refresh_token:"fixture"},fake({access_token:"fixture"}),env)).access_token,"fixture");
+ await assert.rejects(C.tokenRequest("gmail",{grant_type:"authorization_code"},fake({access_token:"fixture"}),env),e=>e.code==="mail_scope_invalid");
+ await assert.rejects(C.tokenRequest("gmail",{grant_type:"refresh_token"},fake({access_token:"fixture",scope:"https://mail.google.com/"}),env),e=>e.code==="mail_scope_invalid");
+});
