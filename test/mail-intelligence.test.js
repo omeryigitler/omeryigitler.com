@@ -225,3 +225,21 @@ test("meeting details distinguish purpose and explicit location, including Gmail
  const m=S.notification({...x,title:"<Coffee>",source:{sender:"A & B",subject:"Coffee tomorrow?"}},"gmail",received);
  assert.match(m,/&lt;Coffee&gt;/);assert.match(m,/A &amp; B/);assert.match(m,/Monday, 30 November 2026/);assert.match(m,/Sliema/);assert.match(m,/15:00/);
 });
+
+test("airline marketing is not a flight reservation",()=>{
+ const I=require("../lib/mail-inbox-context");
+ const subject="Enjoy an exclusive 20% discount on international flights!";
+ const body="Book now and save on flights. Offer valid until 15 December 2026.";
+ assert.equal(P.extract(subject,body,now),null);
+ assert.equal(I.classify(subject,body,now,now),null);
+ assert.equal(P.extract("Cheap flights to Malta","Explore our destinations.",now),null);
+ assert.equal(P.extract("Uçuşlarda %20 indirim","Kampanya 15 Aralık 2026 tarihine kadar geçerli.",now),null);
+});
+test("transactional flight notices still work with marketing footers",()=>{
+ assert.equal(P.extract("Turkish Airlines - Online Ticket - Information Message","Flight details\nManage booking\nSpecial offer",now).kind,"flight");
+ assert.equal(P.extract("Your flight has been cancelled","Your booking has been cancelled.",now).kind,"notice");
+ assert.equal(P.extract("Flight booking","Route: IST -> MLA\nDeparture: 2026-12-12T14:30+03:00",now).kind,"flight");
+ const I=require("../lib/mail-inbox-context");
+ assert.equal(I.classify("Hi","Let's meet tomorrow at 15:00.",now,now).category,"meeting");
+ assert.equal(I.classify("Reminder","Your subscription expires in 7 days.",now,now).category,"expiration");
+});
