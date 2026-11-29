@@ -213,3 +213,15 @@ test("generic availability and appointment marketing without a concrete request 
  assert.equal(I.classify("Update","Appointments are available.",now,now),null);
  assert.equal(I.classify("Hi","Yarın 15:00'te buluşalım mı?",now,now).category,"meeting");
 });
+
+test("meeting details distinguish purpose and explicit location, including Gmail test",()=>{
+ const I=require("../lib/mail-inbox-context"),received=Date.parse("2026-11-29T01:14:00Z");
+ const x=I.classify("Coffee tomorrow?","Hi,\nAre you free to meet tomorrow at 15:00 in Sliema for coffee?",received,received);
+ assert.equal(x.title,"Coffee meeting");assert.equal(x.location,"Sliema");assert.equal(x.date,"2026-11-30");assert.equal(x.time,"15:00");
+ assert.equal(I.classify("Hi","Yarın 15:00'te Sliema'da kahve içmek için buluşalım mı?",received,received).location,"Sliema");
+ assert.equal(I.classify("Hi","Let's meet tomorrow at 15:00 in Sliema or at Valletta.",received,received).location,null);
+ assert.equal(I.classify("Hi","Let's meet tomorrow at 15:00.",received,received).location,null);
+ const S=require("../lib/mail-notification-source");
+ const m=S.notification({...x,title:"<Coffee>",source:{sender:"A & B",subject:"Coffee tomorrow?"}},"gmail",received);
+ assert.match(m,/&lt;Coffee&gt;/);assert.match(m,/A &amp; B/);assert.match(m,/Monday, 30 November 2026/);assert.match(m,/Sliema/);assert.match(m,/15:00/);
+});
