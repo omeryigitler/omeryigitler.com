@@ -34,3 +34,17 @@ test("mail task still runs when reminder endpoint fails",async()=>{
  }),/independent tasks failed/);
  assert.equal(calls.length,2);assert.ok(calls.some(u=>u.endsWith("appointment-mail-cron")));
 });
+
+test("folder audit is bounded when healthy but preserves older unscanned windows after downtime",()=>{
+ const conn={connectedAt:now-90*day,scanMode:"folder",scanCompletedThrough:now-600000};
+ assert.equal(W.open(conn,"folder",now).from,now-7*day);
+ assert.equal(W.open({...conn,scanCompletedThrough:now-20*day},"folder",now).from,now-20*day-600000);
+});
+test("scheduled fallback skips the queue while external scheduler is healthy and resumes after it stops",async()=>{
+ const {dispatch}=require("../lib/appointment-dispatch");
+ let d={lastExternalSuccessAt:now-60000},runs=0;
+ const ref={},db={collection:()=>({doc:()=>ref}),runTransaction:async fn=>fn({get:async()=>({data:()=>d}),set:(_,value)=>{d={...d,...value};},update:(_,value)=>{d={...d,...value};}})};
+ const args={db,owner:"owner",source:"scheduled",connection:async()=>({}),runDue:async()=>{runs++;return {sent:0,failed:0,uncertain:0};}};
+ assert.equal((await dispatch({...args,now})).skipped,"recent_dispatch");assert.equal(runs,0);
+ await dispatch({...args,now:now+5*60000});assert.equal(runs,1);
+});
