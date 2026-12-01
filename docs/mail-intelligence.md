@@ -13,3 +13,6 @@ Private settings report each provider's last successful scan, completed watermar
 
 ### Gmail listing recovery
 Gmail read-only list requests retry once on network failures, timeouts, invalid responses or HTTP 5xx. HTTP 401/403/429 are not immediately retried. Malformed results fail closed; the saved scan watermark does not advance. Diagnostics distinguish transport, timeout and invalid-response errors without logging raw provider data or credentials. Existing connections are preserved.
+
+### Gmail full listing response
+Use the documented full messages.list JSON response (no partial fields mask), including resultSizeEstimate and optional page token. Explicit zero results and nullable optional fields are handled as empty or terminal pages. Unrecognizable, empty HTTP bodies and malformed lists remain errors, never completed windows. The safe diagnostic distinguishes empty body, non-JSON, invalid object and invalid list shape. No response contents are retained.

@@ -313,3 +313,22 @@ test("mail transport diagnostics distinguish safe failure categories without raw
  }
  await assert.rejects(C.request("https://example.com",{},async()=>({ok:true,text:async()=>"<private>"})),e=>e.code==="mail_invalid_response");
 });
+
+test("Gmail full list response retains empty-window evidence and accepts nullable optional pagination",async()=>{
+ const calls=[];const mock=async url=>{calls.push(new URL(url));return {ok:true,text:async()=>JSON.stringify({resultSizeEstimate:0,messages:null,nextPageToken:null})};};
+ const r=await C.inboxPage("gmail","test",{cutoff:now-600000,before:now},mock);
+ assert.equal(calls.length,1);assert.equal(calls[0].searchParams.has("fields"),false);assert.equal(calls[0].searchParams.get("alt"),"json");
+ assert.deepEqual(r.messages,[]);assert.equal(r.nextCursor,null);assert.equal(r.folderReady,true);
+});
+test("Gmail full response supports documented message identifiers and terminal null token",async()=>{
+ const r=await C.inboxPage("gmail","test",{cutoff:now},async()=>({ok:true,text:async()=>JSON.stringify({messages:[{id:"abc123",threadId:"xyz"}],nextPageToken:null,resultSizeEstimate:1})}));
+ assert.deepEqual(r.messages,[{id:"abc123",label:"INBOX"}]);assert.equal(r.nextCursor,null);
+});
+test("empty, non-JSON and invalid list diagnostics stay distinct and never advance on unknown response",async()=>{
+ for(const [raw,expected] of [["","mail_empty_response"],["<html>private</html>","mail_non_json_response"],["null","mail_invalid_response_shape"]]){
+  await assert.rejects(C.request("https://example.com",{},async()=>({ok:true,text:async()=>raw})),e=>C.scanDiagnostic("folder",e).code===expected);
+ }
+ let calls=0;
+ await assert.rejects(C.inboxPage("gmail","test",{cutoff:now},async()=>{calls++;return {ok:true,text:async()=>"{}"};}),e=>C.scanDiagnostic("folder",e).code==="mail_invalid_list_shape");
+ assert.equal(calls,2);
+});
