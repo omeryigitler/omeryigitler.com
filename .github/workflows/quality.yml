@@ -13,6 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -21,6 +23,8 @@ jobs:
             package-lock.json
             pricing-tool/package-lock.json
       - run: node scripts/check-telegram-secrets.js
+      - name: Audit reachable credential history (candidate counts only)
+        run: node scripts/audit-credential-history.js
       - run: npm ci
       - run: npm run quality
       - name: Verify repeatable build and unchanged sources
