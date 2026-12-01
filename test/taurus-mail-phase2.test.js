@@ -66,3 +66,11 @@ test("ordinary concrete human scheduling is not rejected solely for technical to
  assert.equal(event?.category,"meeting");assert.equal(event.reviewRequired,true);
  assert.equal(D.decide({subject:"Deployment update",receivedAt:now},"Deployment scheduled for tomorrow at 15:00.",now),null);
 });
+
+test("cancellation policy or conditional language does not turn a confirmed booking into a cancellation",()=>{
+ const subject="Flight booking confirmation";
+ const result=D.decide({subject,receivedAt:now},"Your flight is confirmed.\nIf your flight is cancelled, contact us.\nCancellation policy applies.\nDeparture: 2026-12-12T14:30:00+03:00",now);
+ assert.equal(result?.category,"flight");
+ const move=D.decide({subject:"Updated itinerary",receivedAt:now},"Booking reference: ABC123\nNew departure: 2026-12-12T14:30:00+03:00",now);
+ assert.equal(move?.category,"change");assert.equal(move.changeAction,"reschedule");assert.equal(move.time,"12:30");
+});
