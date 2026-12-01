@@ -288,3 +288,28 @@ test("single decision boundary rejects unrelated, historical, marketing and oper
  ];
  for(const [subject,body,category] of positives)assert.equal(D.decide({subject,receivedAt:now},body,now)?.category,category,subject);
 });
+
+test("Gmail list retries a transient network failure and keeps the identical scan window",async()=>{
+ const urls=[];
+ const data=await C.inboxPage("gmail","test",{cutoff:now-600000,before:now},async url=>{
+   urls.push(url);if(urls.length===1)throw new TypeError("private network error");
+   return {ok:true,text:async()=>JSON.stringify({messages:[{id:"abc"}]})};
+ });
+ assert.equal(urls.length,2);assert.equal(urls[0],urls[1]);assert.equal(data.messages[0].id,"abc");
+});
+test("Gmail list does not retry an authorization rejection",async()=>{
+ let requests=0;
+ await assert.rejects(C.inboxPage("gmail","test",{cutoff:now},async()=>{requests++;return {ok:false,status:401};}),e=>e.providerStatus===401);
+ assert.equal(requests,1);
+});
+test("Gmail invalid list fails closed instead of silently advancing the watermark",async()=>{
+ let requests=0;
+ await assert.rejects(C.inboxPage("gmail","test",{cutoff:now},async()=>{requests++;return {ok:true,text:async()=>JSON.stringify({messages:"invalid"})};}),e=>e.code==="mail_invalid_response");
+ assert.equal(requests,2);
+});
+test("mail transport diagnostics distinguish safe failure categories without raw details",async()=>{
+ for(const [name,code] of [["TimeoutError","mail_timeout"],["TypeError","mail_network_error"]]){
+  await assert.rejects(C.request("https://example.com",{},async()=>{throw Object.assign(Error("sensitive"),{name});}),e=>{assert.equal(e.code,code);assert.equal(e.message.includes("sensitive"),false);assert.equal(C.scanDiagnostic("folder",e).code,code);return true;});
+ }
+ await assert.rejects(C.request("https://example.com",{},async()=>({ok:true,text:async()=>"<private>"})),e=>e.code==="mail_invalid_response");
+});
