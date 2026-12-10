@@ -190,17 +190,53 @@ async function enforceRateLimit(ip, database, adminSdk, now = Date.now()) {
   });
 }
 
+function formatTelegramProjectRequest(name, email, message, config) {
+  const escape = (value) => String(value).replace(/[&<>]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[char]);
+  const lines = [];
+  const plain = [];
+  const section = (label) => { lines.push("<b>" + label + "</b>"); plain.push(label); };
+  const blank = () => { lines.push(""); plain.push(""); };
+  const field = (label, value) => {
+    const singleLine = String(value).replace(/\s+/g, " ").trim();
+    lines.push("<b>" + label + ":</b> " + escape(singleLine));
+    plain.push(label + ": " + singleLine);
+  };
+
+  section("📨 New project request");
+  blank();
+  field("Name", name);
+  field("Email", email);
+  if (config) {
+    blank();
+    section("Project details");
+    field("Site type", config.siteType);
+    field("Design", config.designType);
+    field("Pages", config.pageCount);
+    field("Features", config.features.join(", ") || "None");
+    field("Add-ons", config.addons.join(", ") || "None");
+    field("Timeline", config.deliverySpeed);
+    field("Maintenance", config.maintenanceLevel);
+  }
+  blank();
+  section("Message");
+  const limit = 4096 - plain.join("\n").length - 1;
+  const note = "\n… Message shortened in Telegram; see the email for the full text.";
+  const body = message.length > limit
+    ? message.slice(0, limit - note.length).replace(/[\uD800-\uDBFF]$/, "").trimEnd() + note
+    : message;
+  return lines.concat(escape(body)).join("\n");
+}
+
 async function notifyTelegram(name, email, message, config) {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const chatId = process.env.TELEGRAM_CHAT_ID;
   if (!token || !chatId) return { sent: false, reason: "not_configured" };
 
-  let text = `📨 New project request\n\nName: ${name}\nEmail: ${email}\n\n${message}`;
-  if (config) text += `\n\n— Project config —\n${configSummary(config)}`;
+  const text = formatTelegramProjectRequest(name, email, message, config);
   const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ chat_id: chatId, text }),
+    body: JSON.stringify({ chat_id: chatId, text, parse_mode: "HTML" }),
     signal: AbortSignal.timeout(5000)
   });
   if (!response.ok) throw new Error("Telegram notification failed.");
