@@ -13,7 +13,7 @@
 ];
   const fallbackProjects = [
   {
-    repo: 'yasemin-ozgan',
+    repo: 'yasemin-ozgan-nails',
     title: 'YASEMIN OZGAN',
     category: 'sites',
     kind: 'Editorial nail studio showcase with an interactive manicure gallery and finish comparison',
@@ -81,6 +81,14 @@
     kind: 'Fitness coaching platform',
     stack: ['Next.js', 'TypeScript', 'Supabase', 'Tailwind'],
     siteUrl: 'https://builtwithseyhan.com',
+  },
+  {
+    repo: 'yasemin-ozgan',
+    title: 'Elena Moreau',
+    category: 'sites',
+    kind: 'Luxury real estate website',
+    stack: ['React', 'TypeScript', 'Motion', 'Vercel'],
+    siteUrl: 'https://elena-real-estate.vercel.app',
   },
   {
     repo: 'muhasebe',
