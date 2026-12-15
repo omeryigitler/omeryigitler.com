@@ -13,6 +13,16 @@
 ];
   const fallbackProjects = [
   {
+    repo: 'yasemin-ozgan',
+    title: 'YASEMIN OZGAN',
+    category: 'sites',
+    kind: 'Editorial nail studio showcase with an interactive manicure gallery and finish comparison',
+    stack: ['Responsive Design', 'Hover Gallery', 'French–Cherry Slider'],
+    siteUrl: 'https://yasemin-ozgan-nails.vercel.app/',
+    siteLabel: 'DESIGN PREVIEW',
+    previewUrl: null,
+  },
+  {
     repo: 'reformerpilatesmalta.com',
     title: 'Reformer Pilates Malta',
     category: 'sites',
@@ -71,14 +81,6 @@
     kind: 'Fitness coaching platform',
     stack: ['Next.js', 'TypeScript', 'Supabase', 'Tailwind'],
     siteUrl: 'https://builtwithseyhan.com',
-  },
-  {
-    repo: 'yasemin-ozgan',
-    title: 'Elena Moreau',
-    category: 'sites',
-    kind: 'Luxury real estate website',
-    stack: ['React', 'TypeScript', 'Motion', 'Vercel'],
-    siteUrl: 'https://elena-real-estate.vercel.app',
   },
   {
     repo: 'muhasebe',
@@ -324,7 +326,7 @@
           ${live&&purl?`<div class="archive-card-mobile-preview"><span class="preview-placeholder" aria-hidden="true">Project preview</span><img data-mobile-preview src="${esc(purl)}" alt="" loading="lazy" decoding="async"></div>`:''}
           <div class="archive-card-meta"><div class="archive-card-meta-row"><span>PROJECT</span><span>${esc(project.kind)}</span></div><div class="archive-card-meta-row"><span>STACK</span><span>${esc((project.stack||[]).join(' · '))}</span></div></div>
         </div>
-        <div class="archive-card-bottom"><span>${live?'LIVE PROJECT':'REPOSITORY'}</span><span>${live?'LIVE SITE':'GITHUB'} ${upIcon}</span></div>
+        <div class="archive-card-bottom"><span>${project.siteLabel === 'DESIGN PREVIEW' ? 'DESIGN PREVIEW' : live ? 'LIVE PROJECT' : 'REPOSITORY'}</span><span>${project.siteLabel === 'DESIGN PREVIEW' ? 'OPEN PREVIEW' : live ? 'LIVE SITE' : 'GITHUB'} ${upIcon}</span></div>
       </div>
     </a>`;
   }
