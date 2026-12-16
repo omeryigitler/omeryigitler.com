@@ -20,7 +20,7 @@
     stack: ['Responsive Design', 'Hover Gallery', 'French–Cherry Slider'],
     siteUrl: 'https://yasemin-ozgan-nails.vercel.app/',
     siteLabel: 'DESIGN PREVIEW',
-    previewUrl: null,
+    previewUrl: '/assets/project-previews/yasemin-ozgan-nails.webp',
   },
   {
     repo: 'reformerpilatesmalta.com',
