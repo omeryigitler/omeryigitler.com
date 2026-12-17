@@ -10,7 +10,7 @@
   ];
 
   const projects = [
-    { repo:'yasemin-ozgan-nails', title:'YASEMIN OZGAN', category:'sites', kind:'Editorial nail studio showcase with an interactive manicure gallery and finish comparison', stack:['Responsive Design','Interactive Gallery','French–Cherry Slider'], siteUrl:'https://yasemin-ozgan-nails.vercel.app/', siteLabel:'DESIGN PREVIEW', previewUrl:'/assets/project-previews/yasemin-ozgan-nails.webp' },
+    { repo:'yasemin-ozgan-nails', title:'YASEMIN OZGAN', category:'sites', kind:'Editorial nail studio showcase with an interactive manicure gallery and finish comparison', stack:['Responsive Design','Interactive Gallery','French–Cherry Slider'], siteUrl:'https://yasemin-ozgan-nails.vercel.app/', siteLabel:'DESIGN PREVIEW', previewUrl:'/assets/project-previews/yasemin-ozgan-nails-home.webp' },
     {
       repo: 'motto-wardrobe',
       title: 'The Motto Club — The Wardrobe',
