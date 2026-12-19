@@ -79,7 +79,11 @@
         }
 
         async function openProjectModal(id = null, providedDocs = null) {
+            clearProjectInvitation();
+            const version = projectModalVersion;
+            currentProjectData = null;
             renderStudioAccounts();
+            renderHandover();
             editingProjectId = id;
             pricingContextProjectId = id || null;
             const modal = document.getElementById('project-modal');
@@ -95,7 +99,7 @@
             if (id) {
                 try {
                     const doc = await db.collection('projects').doc(id).get();
-                    if (!doc.exists) return; // Should handle error
+                    if (version !== projectModalVersion || !doc.exists) return; // Should handle error
                     const d = doc.data();
 
                     // --- RACE CONDITION FIX ---
@@ -107,6 +111,7 @@
                     currentProjectData = { id, ...d }; // Store Globally
                     pricingContextMessageId = d.messageId || d.sourceMessageId || null;
 
+                    renderProjectInvitation(id, d.onboarding || {});
                     // --- POPULATE HEADER ---
                     document.getElementById('p-header-id').innerText = '#' + (d.projectNumber || 'UNK');
                     document.getElementById('p-header-date').innerText = d.createdAt?.toDate().toISOString().split('T')[0] || new Date().toISOString().split('T')[0];
@@ -157,6 +162,7 @@
                     // --- POPULATE STUDIO TAB ---
                     const studio = d.studio || {};
                     renderStudioAccounts(studio.accounts || {});
+                    renderHandover(studio.handover || {});
                     const assets = studio.assets || {};
                     const setVal = (id, val) => {
                         const el = document.getElementById(id);
@@ -394,8 +400,8 @@
                 { id: 'p_deploy', label: 'Live Deployment', sub: 'DNS, SSL, Final Handover', icon: 'rocket' }
             ];
 
-            // If no data, assume first phase active
-            const currentData = roadmapData || { p_init: { done: projectStatus !== 'pending', date: null } };
+            // A project status alone cannot confirm a signature or deposit.
+            const currentData = roadmapData || {};
 
             let html = '';
             phases.forEach((phase, idx) => {
@@ -504,6 +510,7 @@
         }
 
         function closeProjectModal() {
+            clearProjectInvitation();
             editingProjectId = null; // Reset to avoid stale state
             document.getElementById('project-modal').classList.add('hidden');
             document.body.style.overflow = '';
@@ -515,6 +522,7 @@
             // tab no longer edits them.
             const studio = {
                 ...((currentProjectData && currentProjectData.studio) || {}),
+                handover: readHandover(currentProjectData?.studio?.handover),
                 accounts: readStudioAccounts(currentProjectData?.studio?.accounts || {}),
                 brief: document.getElementById('studio-brief')?.value || '',
                 references: document.getElementById('studio-references')?.value || '',
