@@ -13,6 +13,7 @@
         let activeTab = 'dashboard';
         function switchTab(tabId) {
             if (!document.getElementById('view-' + tabId)) tabId = 'dashboard';
+            if (activeTab === 'projects' && tabId !== 'projects') projectsUnsubscribe?.();
             activeTab = tabId;
 
             // Hide all views

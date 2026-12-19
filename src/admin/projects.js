@@ -2,60 +2,171 @@
         // PROJECTS
         // ============================================
 
-        async function loadProjects() {
+        const projectQueues = {
+            all: 'All', waiting: 'Awaiting brief', received: 'Received', expired: 'Expired',
+            renewal: 'Renewals', handover: 'Handover due'
+        };
+
+        // Renewal inputs are calendar dates. Compare using local days, even across DST.
+        function projectFollowUp(data, now) {
+            const queues = ['all'];
+            const lines = [];
+            const invitation = data.onboarding || {};
+            if (invitation.status === 'pending') {
+                const live = Number.isFinite(invitation.expiresAt) && invitation.expiresAt > now.getTime();
+                queues.push(live ? 'waiting' : 'expired');
+                lines.push(live ? 'Awaiting brief · expires ' + new Date(invitation.expiresAt).toLocaleDateString('en-GB') : 'Brief link expired');
+            } else if (invitation.status === 'submitted') {
+                queues.push('received');
+                lines.push('Brief received');
+            } else if (invitation.status === 'revoked') {
+                lines.push('Brief link revoked');
+            } else if (data.status !== 'completed') {
+                lines.push('No brief link created');
+            }
+
+            const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+            const renewals = [];
+            for (const provider of studioProviders) {
+                const account = data.studio?.accounts?.[provider.toLowerCase()];
+                const date = account?.renewal;
+                if (account?.owner === 'not-applicable' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+                const time = Date.parse(date);
+                if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== date) continue;
+                const days = (time - today) / 86400000;
+                if (days <= 30) renewals.push({ provider, days });
+            }
+            if (renewals.length) {
+                queues.push('renewal');
+                renewals.sort((a, b) => a.days - b.days);
+                const { provider, days } = renewals[0];
+                const when = days < 0 ? -days + 'd past' : days === 0 ? 'today' : 'in ' + days + 'd';
+                lines.push(provider + ' renewal · ' + when + (renewals.length > 1 ? ' (+' + (renewals.length - 1) + ')' : ''));
+            }
+
+            const tasks = Object.keys(handoverTasks);
+            const remaining = tasks.filter(key => data.studio?.handover?.[key] !== true);
+            if (!remaining.length) {
+                lines.push('Handover complete');
+            } else if (remaining.length < tasks.length || data.workflowStage === 'approved' ||
+                       data.status === 'completed' || data.roadmap?.p_deploy?.done === true) {
+                queues.push('handover');
+                const labels = { access: 'Access', billing: 'Billing', delivery: 'Files', signoff: 'Sign-off' };
+                lines.push('Handover · ' + remaining.length + ' left · ' + labels[remaining[0]]);
+            }
+            return { queues, lines };
+        }
+
+        function projectQueueBar(container) {
+            let bar = document.getElementById('project-queues');
+            if (bar) return bar;
+            document.getElementById('filter-active').textContent = 'Open';
+            bar = document.createElement('div');
+            bar.id = 'project-queues';
+            bar.dataset.agencyFilters = 'follow-up';
+            bar.setAttribute('role', 'group');
+            bar.setAttribute('aria-label', 'Project follow-up');
+            bar.className = 'flex flex-wrap gap-2 mb-4';
+            for (const [key, label] of Object.entries(projectQueues)) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.dataset.queue = key;
+                button.textContent = label;
+                if (key === 'renewal') button.title = 'Past renewal dates and the next 30 days';
+                bar.append(button);
+            }
+            container.before(bar);
+            return bar;
+        }
+
+        let selectedProjectQueue = 'all';
+        let refreshProjects = null;
+
+        function loadProjects() {
             if (!db) return;
+            if (projectsUnsubscribe) return refreshProjects?.();
             const container = document.getElementById('projects-grid');
+            const bar = projectQueueBar(container);
+            let timer;
+            bar.onclick = event => {
+                const queue = event.target.dataset.queue;
+                if (!Object.hasOwn(projectQueues, queue)) return;
+                selectedProjectQueue = queue;
+                refreshProjects?.();
+            };
+            const unsubscribe = db.collection('projects').onSnapshot(snapshot => {
+                refreshProjects = () => {
+                    clearTimeout(timer);
+                    const now = new Date();
+                    let next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
+                    const counts = Object.fromEntries(Object.keys(projectQueues).map(key => [key, 0]));
+                    let html = '';
+                    snapshot.forEach(doc => {
+                        const data = doc.data();
+                        const projectTitle = data.projectName || data.name || 'Untitled';
+                        const searchSource = [projectTitle, data.clientName, data.clientEmail, data.projectNumber].join(' ').toLowerCase();
+                        if (searchQuery && !searchSource.includes(searchQuery)) return;
+                        const status = data.status || 'active';
+                        if (currentProjectFilter === 'active' ? !['active', 'pending'].includes(status) :
+                            currentProjectFilter !== 'all' && status !== currentProjectFilter) return;
+                        const expires = data.onboarding?.expiresAt;
+                        if (data.onboarding?.status === 'pending' && Number.isFinite(expires) && expires > now.getTime())
+                            next = Math.min(next, expires);
+                        const { queues, lines } = projectFollowUp(data, now);
+                        for (const key of queues) counts[key]++;
+                        if (!queues.includes(selectedProjectQueue)) return;
+                        const stage = data.workflowStage || 'lead';
+                        const progress = Math.min(100, Math.max(0, Number(data.progress) || 0));
+                        const budget = Number(data.budget) || 0;
+                        const dueDate = data.dueDate || data.deliveryDate || null;
+                        html += `
+                            <div role="button" tabindex="0" data-id="${escapeAdminText(doc.id)}" onclick="openProjectModal(this.dataset.id)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" data-agency-card class="group bg-white/5 border border-glassBorder rounded-2xl p-5 hover:border-taurusGold/40 transition-all cursor-pointer active:scale-[0.98]">
+                                <div class="flex items-start justify-between gap-3">
+                                    <h3 class="min-w-0 flex-1 text-base font-display font-bold text-white group-hover:text-taurusGold transition-colors leading-snug break-words">${highlightMatch(projectTitle, searchQuery)}</h3>
+                                    <span class="flex-none px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${status !== 'completed' ? 'bg-taurusGold text-black' : 'bg-green-500/20 text-green-400 border border-green-500/30'}">${escapeAdminText(status)}</span>
+                                </div>
+                                <div class="text-[10px] text-gray-500 uppercase tracking-widest font-bold mt-1 mb-5 truncate">${highlightMatch(data.clientName || 'Private Client', searchQuery)}</div>
 
-            if (projectsUnsubscribe) projectsUnsubscribe();
-            projectsUnsubscribe = db.collection('projects').onSnapshot(snapshot => {
-                if (snapshot.empty) {
-                    container.innerHTML = collectionEmptyState(currentProjectFilter === 'completed' ? 'No archived projects' : 'No active projects', 'Create a project to start tracking scope, progress and delivery.', 'folder');
-                    return;
-                }
+                                <div class="flex items-center justify-between text-[9px] font-black uppercase tracking-widest text-gray-400 mb-1.5">
+                                    <span>${escapeAdminText(stage)}</span>
+                                    <span class="text-taurusGold">${progress}%</span>
+                                </div>
+                                <div class="h-1.5 rounded-full bg-white/10 overflow-hidden mb-4">
+                                    <div class="h-full rounded-full bg-taurusGold transition-all" style="width:${progress}%"></div>
+                                </div>
 
-                let html = '';
-                snapshot.forEach(doc => {
-                    const data = doc.data();
-
-                    // Global Search Filter
-                    const projectTitle = data.projectName || data.name || 'Untitled';
-                    const searchSource = `${projectTitle} ${data.clientName || ''} ${data.clientEmail || ''}`.toLowerCase();
-                    if (searchQuery && !searchSource.includes(searchQuery)) return;
-
-                    const status = data.status || 'active';
-                    const stage = data.workflowStage || 'lead';
-                    if (currentProjectFilter !== 'all' && status !== currentProjectFilter) return;
-
-                    const progress = Math.min(100, Math.max(0, Number(data.progress) || 0));
-                    const budget = Number(data.budget) || 0;
-                    const dueDate = data.dueDate || data.deliveryDate || null;
-                    html += `
-                        <div onclick="openProjectModal('${doc.id}')" data-agency-card class="group bg-white/5 border border-glassBorder rounded-2xl p-5 hover:border-taurusGold/40 transition-all cursor-pointer active:scale-[0.98]">
-                            <div class="flex items-start justify-between gap-3">
-                                <h3 class="min-w-0 flex-1 text-base font-display font-bold text-white group-hover:text-taurusGold transition-colors leading-snug break-words">${highlightMatch(projectTitle, searchQuery)}</h3>
-                                <span class="flex-none px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${status === 'active' ? 'bg-taurusGold text-black' : 'bg-green-500/20 text-green-400 border border-green-500/30'}">${status}</span>
+                                <div class="space-y-1 mb-4 text-xs text-gray-300">
+                                    ${lines.map(line => '<p>' + escapeAdminText(line) + '</p>').join('')}
+                                </div>
+                                <div class="flex items-center justify-between text-[10px] text-gray-500 font-mono">
+                                    <span>${budget ? formatAdminMoney(budget, data.currency || 'TRY') : '—'}</span>
+                                    <span>${escapeAdminText(dueDate)}</span>
+                                </div>
                             </div>
-                            <div class="text-[10px] text-gray-500 uppercase tracking-widest font-bold mt-1 mb-5 truncate">${highlightMatch(data.clientName || 'Private Client', searchQuery)}</div>
-
-                            <div class="flex items-center justify-between text-[9px] font-black uppercase tracking-widest text-gray-400 mb-1.5">
-                                <span>${stage}</span>
-                                <span class="text-taurusGold">${progress}%</span>
-                            </div>
-                            <div class="h-1.5 rounded-full bg-white/10 overflow-hidden mb-4">
-                                <div class="h-full rounded-full bg-taurusGold transition-all" style="width:${progress}%"></div>
-                            </div>
-
-                            <div class="flex items-center justify-between text-[10px] text-gray-500 font-mono">
-                                <span>${budget ? formatAdminMoney(budget, data.currency || 'TRY') : '—'}</span>
-                                <span>${dueDate ? dueDate : ''}</span>
-                            </div>
-                        </div>
-                    `;
-                });
-
-                container.innerHTML = html || collectionEmptyState('No matching projects', 'Try another status or search term.', 'folder');
-                lucide.createIcons();
+                        `;
+                    });
+                    for (const button of bar.querySelectorAll('button')) {
+                        const key = button.dataset.queue;
+                        const selected = key === selectedProjectQueue;
+                        button.setAttribute('aria-pressed', String(selected));
+                        button.className = 'rounded-lg px-3 py-2 text-xs ' + (selected ? 'bg-taurusGold text-black' : 'text-gray-400');
+                        button.textContent = projectQueues[key] + ' · ' + counts[key];
+                    }
+                    container.innerHTML = html || collectionEmptyState('No matching projects', 'Try another filter or search term.', 'folder');
+                    timer = setTimeout(refreshProjects, Math.max(1, next - Date.now()));
+                };
+                refreshProjects();
+            }, () => {
+                projectsUnsubscribe?.();
+                container.innerHTML = collectionEmptyState('Projects unavailable', 'Reopen Projects to retry.', 'folder');
             });
+            projectsUnsubscribe = () => {
+                unsubscribe();
+                clearTimeout(timer);
+                refreshProjects = projectsUnsubscribe = null;
+                bar.remove();
+                container.replaceChildren();
+            };
         }
 
         let intelUnsubscribe = null;
