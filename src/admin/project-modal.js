@@ -78,7 +78,7 @@
             return accounts;
         }
 
-        async function openProjectModal(id = null, providedDocs = null) {
+        async function openProjectModal(id = null, providedDocs = null, initialTab = 'overview') {
             document.getElementById('project-settlement')?.remove();
             clearProjectInvitation();
             const version = projectModalVersion;
@@ -166,6 +166,7 @@
                     const studio = d.studio || {};
                     renderStudioAccounts(studio.accounts || {});
                     renderHandover(studio.handover || {});
+                    if (['roadmap', 'studio', 'financials'].includes(initialTab)) switchProjectTab(initialTab);
                     const assets = studio.assets || {};
                     const setVal = (id, val) => {
                         const el = document.getElementById(id);
