@@ -105,12 +105,43 @@ function publicError(error) {
   };
 }
 
+
+async function onboardingAction(action, body, actor) {
+  const crypto = require("node:crypto");
+  const { db, admin } = require("./_firebaseAdmin");
+  const fail = require("../lib/studio-policy").failure;
+  const projectId = body.projectId;
+  if (typeof projectId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(projectId)) throw fail("invalid_project", "Valid project ID required.", 400);
+  if (!actor || actor.role !== "admin" || actor.source !== "gateway") throw fail("authentication_required", "Gateway admin session required.", 401);
+  const project = db.collection("projects").doc(projectId);
+  const invitation = db.collection("studio_onboarding").doc(projectId);
+  const token = action === "studio-onboarding-create" ? crypto.randomBytes(32).toString("hex") : null;
+  const expiresAt = Date.now() + 7 * 86400000;
+  await db.runTransaction(async tx => {
+    const snapshot = await tx.get(project);
+    const previous = await tx.get(invitation);
+    if (!snapshot.exists) throw fail("project_not_found", "Project not found.", 404);
+    if (previous.exists && previous.data().status === "submitted") throw fail("already_submitted", "Onboarding has already been submitted.", 409);
+    if (!token && !previous.exists) throw fail("invitation_not_found", "Invitation not found.", 404);
+    const status = token ? "pending" : "revoked";
+    tx.set(invitation, {
+      projectId, status,
+      tokenHash: token ? crypto.createHash("sha256").update(token).digest("hex") : null,
+      expiresAt: token ? expiresAt : null,
+      updatedBy: actor.id,
+      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+    });
+    tx.update(project, { "onboarding.status": status, "onboarding.expiresAt": token ? expiresAt : null });
+  });
+  return { status: token ? "pending" : "revoked", ...(token ? { token, expiresAt } : {}) };
+}
+
 module.exports = async function handler(req, res) {
   if(req.method==="GET"&&!req.query?.action&&/^taurusmail_[a-f0-9]{64}$/.test(String(req.query?.state||"")))return require("../lib/mail-suggestions").callback(req,res);
   const action = String(req.query?.action || "").trim().toLowerCase();
   if (action.startsWith("appointment-")) return require("../lib/appointments-api").handle(req, res, action, { sendJson, readJson, publicError });
   const getActions = new Set(["status", "todos", "agenda", "studio-status", "studio-records", "studio-pricing-config", "studio-runner-status", "studio-workflow", "studio-workflow-file"]);
-  const postActions = new Set(["command", "approve", "todo", "event", "studio-settings", "studio-save", "studio-transition", "studio-history", "studio-pricing-save", "studio-pricing-settings", "studio-lead-process", "studio-enqueue", "studio-run", "studio-draft-decision", "studio-workflow-action", "studio-ai-verify"]);
+  const postActions = new Set(["command", "approve", "todo", "event", "studio-settings", "studio-save", "studio-transition", "studio-history", "studio-pricing-save", "studio-pricing-settings", "studio-lead-process", "studio-enqueue", "studio-run", "studio-draft-decision", "studio-workflow-action", "studio-ai-verify", "studio-onboarding-create", "studio-onboarding-revoke"]);
   if (!getActions.has(action) && !postActions.has(action)) {
     return sendJson(res, 404, { ok: false, code: "unknown_action", error: "Unknown agent action." });
   }
@@ -169,6 +200,7 @@ module.exports = async function handler(req, res) {
     }
 
     const body = await readJson(req);
+    if (action === 'studio-onboarding-create' || action === 'studio-onboarding-revoke') return sendJson(res, 200, { ok: true, ...await onboardingAction(action, body, actor) });
     if (action === 'studio-ai-verify') return sendJson(res, 200, { ok: true, ...await require('../lib/studio-ai').engine().verify(body, actor) });
     if (action === 'studio-workflow-action') return sendJson(res, 200, { ok: true, ...await require('../lib/studio-workflows').service().action(body, actor) });
     if (action === 'studio-history') return sendJson(res, 200, { ok: true, ...await require('../lib/studio-history').change(body, actor) });
