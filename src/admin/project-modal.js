@@ -2,7 +2,84 @@
         let currentProjectData = null; // Store for PDF generation
         let currentTab = 'overview';
 
+
+        // Project infrastructure metadata only. Never collect provider credentials.
+        const studioProviders = ['Domain', 'GitHub', 'Vercel', 'Netlify', 'Cloudflare', 'Database', 'Email', 'Analytics'];
+        function renderStudioAccounts(accounts = {}) {
+            const brief = document.getElementById('studio-brief');
+            if (!brief) return;
+            let panel = document.getElementById('studio-accounts');
+            if (!panel) {
+                panel = document.createElement('section');
+                panel.id = 'studio-accounts';
+                panel.className = 'space-y-4';
+                brief.parentElement.after(panel);
+            }
+            panel.replaceChildren();
+            const title = document.createElement('h4');
+            title.className = 'text-taurusGold text-xs font-bold uppercase tracking-widest';
+            title.textContent = 'Infrastructure & ownership';
+            const hint = document.createElement('p');
+            hint.className = 'text-xs text-gray-400';
+            hint.textContent = 'Record ownership and renewal dates only. Never enter passwords, API keys or recovery codes. Save the project to keep changes.';
+            panel.append(title, hint);
+            for (const provider of studioProviders) {
+                const key = provider.toLowerCase();
+                const record = accounts[key] || {};
+                const row = document.createElement('div');
+                row.className = 'grid grid-cols-1 sm:grid-cols-3 gap-3 border border-white/10 rounded-xl p-3';
+                const field = (caption, control) => {
+                    const label = document.createElement('label');
+                    label.className = 'flex flex-col gap-2 text-xs text-gray-400';
+                    label.textContent = caption;
+                    control.className = 'w-full min-w-0 bg-black/30 border border-white/10 rounded-lg p-2 text-sm text-gray-200';
+                    label.append(control);
+                    row.append(label);
+                };
+                const owner = document.createElement('select');
+                owner.id = 'studio-owner-' + key;
+                for (const [value, label] of [['', 'Not recorded'], ['client', 'Client'], ['studio', 'Studio'], ['third-party', 'Third party'], ['not-applicable', 'Not applicable']]) {
+                    const option = document.createElement('option');
+                    option.value = value;
+                    option.textContent = label;
+                    owner.append(option);
+                }
+                owner.value = record.owner || '';
+                field(provider + ' owner', owner);
+                const reference = document.createElement('input');
+                reference.id = 'studio-reference-' + key;
+                reference.type = 'text';
+                reference.maxLength = 200;
+                reference.placeholder = 'Project or account name';
+                reference.value = record.reference || '';
+                field(provider + ' reference', reference);
+                const renewal = document.createElement('input');
+                renewal.id = 'studio-renewal-' + key;
+                renewal.type = 'date';
+                renewal.value = record.renewal || '';
+                field(provider + ' renewal', renewal);
+                panel.append(row);
+            }
+        }
+
+        function readStudioAccounts(previous = {}) {
+            const accounts = { ...previous };
+            for (const provider of studioProviders) {
+                const key = provider.toLowerCase();
+                const owner = document.getElementById('studio-owner-' + key);
+                if (!owner) continue;
+                accounts[key] = {
+                    ...(previous[key] || {}),
+                    owner: owner.value,
+                    reference: document.getElementById('studio-reference-' + key).value.trim().slice(0, 200),
+                    renewal: document.getElementById('studio-renewal-' + key).value
+                };
+            }
+            return accounts;
+        }
+
         async function openProjectModal(id = null, providedDocs = null) {
+            renderStudioAccounts();
             editingProjectId = id;
             pricingContextProjectId = id || null;
             const modal = document.getElementById('project-modal');
@@ -79,6 +156,7 @@
 
                     // --- POPULATE STUDIO TAB ---
                     const studio = d.studio || {};
+                    renderStudioAccounts(studio.accounts || {});
                     const assets = studio.assets || {};
                     const setVal = (id, val) => {
                         const el = document.getElementById(id);
@@ -437,6 +515,7 @@
             // tab no longer edits them.
             const studio = {
                 ...((currentProjectData && currentProjectData.studio) || {}),
+                accounts: readStudioAccounts(currentProjectData?.studio?.accounts || {}),
                 brief: document.getElementById('studio-brief')?.value || '',
                 references: document.getElementById('studio-references')?.value || '',
                 sitemap: document.getElementById('studio-sitemap')?.value || '',
