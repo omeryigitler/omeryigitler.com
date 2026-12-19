@@ -438,29 +438,43 @@
             container.innerHTML = html;
         }
 
+        let phaseSaveBusy = false;
         async function togglePhase(phaseId) {
-            if (!editingProjectId || !currentProjectData) return;
-
-            const currentRoadmap = currentProjectData.roadmap || {};
-            const currentState = currentRoadmap[phaseId]?.done || false;
-
-            // Toggle
-            currentRoadmap[phaseId] = {
-                done: !currentState,
-                date: !currentState ? new Date().toISOString() : null
-            };
-
-            // Optimistic Update
-            currentProjectData.roadmap = currentRoadmap;
-            renderRoadmap(currentRoadmap, currentProjectData.status);
-
-            // Save to DB
+            if (!editingProjectId || !currentProjectData || phaseSaveBusy ||
+                !['p_init', 'p_design', 'p_dev', 'p_qa', 'p_deploy'].includes(phaseId)) return;
+            const projectId = editingProjectId;
+            const project = currentProjectData;
+            const ref = db.collection('projects').doc(projectId);
+            phaseSaveBusy = true;
             try {
-                await db.collection('projects').doc(editingProjectId).update({
-                    roadmap: currentRoadmap
+                const roadmap = await db.runTransaction(async tx => {
+                    const snapshot = await tx.get(ref);
+                    if (!snapshot.exists) throw new Error('Project not found.');
+                    const roadmap = { ...(snapshot.data().roadmap || {}) };
+                    const previous = roadmap[phaseId] || {};
+                    const done = !previous.done;
+                    roadmap[phaseId] = { ...previous, done, date: done ? new Date().toISOString() : null };
+                    tx.update(ref, { roadmap });
+                    return roadmap;
                 });
-                lucide.createIcons();
-            } catch (e) { console.error("Roadmap save failed", e); }
+                if (editingProjectId === projectId && currentProjectData === project) {
+                    project.roadmap = roadmap;
+                    renderRoadmap(roadmap, project.status);
+                    lucide.createIcons();
+                }
+            } catch (error) {
+                console.error('Roadmap save failed', error);
+                if (editingProjectId === projectId && currentProjectData === project) {
+                    const container = document.getElementById('roadmap-container');
+                    const notice = document.createElement('p');
+                    notice.setAttribute('role', 'alert');
+                    notice.className = 'text-sm text-red-400';
+                    notice.textContent = 'Could not confirm the phase update. Reopen this project before retrying.';
+                    container.prepend(notice);
+                }
+            } finally {
+                phaseSaveBusy = false;
+            }
         }
 
         function generateProjectPDF(type) {
