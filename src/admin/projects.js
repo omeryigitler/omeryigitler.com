@@ -84,6 +84,32 @@
             return { queues, lines };
         }
 
+        // Read-only priority derived from the same follow-up queues as the filters.
+        function projectNextAction(data, now, followUp = projectFollowUp(data, now)) {
+            const { queues, lines } = followUp;
+            const action = (label, reason, tab) => ({ label, reason, tab });
+            const payment = data.settlement;
+            const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+            const due = Date.parse(payment?.dueOn);
+            const balance = queues.includes('balance');
+            const paymentReason = lines.find(line => line.startsWith('Balance ')) || 'Outstanding balance';
+            if (balance && Number.isFinite(due) && due <= today)
+                return action(due < today ? 'Review overdue payment' : 'Review payment due today', paymentReason, 'financials');
+            if (queues.includes('revisions'))
+                return action('Resolve open revisions', lines.find(line => line.startsWith('Open revisions')), 'roadmap');
+            if (queues.includes('approval'))
+                return action('Follow up on client approval', lines.find(line => line.startsWith('Awaiting approval')), 'roadmap');
+            if (queues.includes('handover'))
+                return action('Complete handover checklist', lines.find(line => line.startsWith('Handover')), 'studio');
+            if (balance && Number.isFinite(due) && due <= today + 7 * 86400000)
+                return action('Review upcoming payment', paymentReason, 'financials');
+            return null;
+        }
+
+        async function openProjectNextAction(card) {
+            await openProjectModal(card.dataset.id, null, card.dataset.nextTab);
+        }
+
         function projectQueueBar(container) {
             let bar = document.getElementById('project-queues');
             if (bar) return bar;
@@ -139,7 +165,9 @@
                         const expires = data.onboarding?.expiresAt;
                         if (data.onboarding?.status === 'pending' && Number.isFinite(expires) && expires > now.getTime())
                             next = Math.min(next, expires);
-                        const { queues, lines } = projectFollowUp(data, now);
+                        const followUp = projectFollowUp(data, now);
+                        const { queues, lines } = followUp;
+                        const nextAction = projectNextAction(data, now, followUp);
                         for (const key of queues) counts[key]++;
                         if (!queues.includes(selectedProjectQueue)) return;
                         const stage = data.workflowStage || 'lead';
@@ -147,7 +175,7 @@
                         const budget = Number(data.budget) || 0;
                         const dueDate = data.dueDate || data.deliveryDate || null;
                         html += `
-                            <div role="button" tabindex="0" data-id="${escapeAdminText(doc.id)}" onclick="openProjectModal(this.dataset.id)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" data-agency-card class="group bg-white/5 border border-glassBorder rounded-2xl p-5 hover:border-taurusGold/40 transition-all cursor-pointer active:scale-[0.98]">
+                            <div role="button" tabindex="0" data-id="${escapeAdminText(doc.id)}" data-next-tab="${nextAction?.tab || 'overview'}" onclick="openProjectNextAction(this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" data-agency-card class="group bg-white/5 border border-glassBorder rounded-2xl p-5 hover:border-taurusGold/40 transition-all cursor-pointer active:scale-[0.98]">
                                 <div class="flex items-start justify-between gap-3">
                                     <h3 class="min-w-0 flex-1 text-base font-display font-bold text-white group-hover:text-taurusGold transition-colors leading-snug break-words">${highlightMatch(projectTitle, searchQuery)}</h3>
                                     <span class="flex-none px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${status !== 'completed' ? 'bg-taurusGold text-black' : 'bg-green-500/20 text-green-400 border border-green-500/30'}">${escapeAdminText(status)}</span>
@@ -162,6 +190,10 @@
                                     <div class="h-full rounded-full bg-taurusGold transition-all" style="width:${progress}%"></div>
                                 </div>
 
+                                <div class="mb-4 rounded-xl border border-white/10 p-3 text-xs">
+                                    <p class="text-gray-400 uppercase tracking-wider mb-1">Next action</p>
+                                    ${nextAction ? '<p class="font-bold text-taurusGold">' + escapeAdminText(nextAction.label) + '</p><p class="text-gray-300 mt-1">' + escapeAdminText(nextAction.reason) + '</p>' : '<p class="text-gray-400">No priority follow-up</p>'}
+                                </div>
                                 <div class="space-y-1 mb-4 text-xs text-gray-300">
                                     ${lines.map(line => '<p>' + escapeAdminText(line) + '</p>').join('')}
                                 </div>
