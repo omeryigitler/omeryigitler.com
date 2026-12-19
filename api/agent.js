@@ -124,7 +124,7 @@ module.exports = async function handler(req, res) {
     }
   }
   const getActions = new Set(["status", "todos", "agenda", "studio-status", "studio-records", "studio-pricing-config", "studio-runner-status", "studio-workflow", "studio-workflow-file"]);
-  const postActions = new Set(["command", "approve", "todo", "event", "studio-settings", "studio-save", "studio-transition", "studio-history", "studio-pricing-save", "studio-pricing-settings", "studio-lead-process", "studio-enqueue", "studio-run", "studio-draft-decision", "studio-workflow-action", "studio-ai-verify", "studio-onboarding-create", "studio-onboarding-revoke"]);
+  const postActions = new Set(["command", "approve", "todo", "event", "studio-settings", "studio-save", "studio-transition", "studio-history", "studio-pricing-save", "studio-pricing-settings", "studio-lead-process", "studio-enqueue", "studio-run", "studio-draft-decision", "studio-workflow-action", "studio-ai-verify", "studio-onboarding-create", "studio-onboarding-revoke", "studio-settlement-save"]);
   if (!getActions.has(action) && !postActions.has(action)) {
     return sendJson(res, 404, { ok: false, code: "unknown_action", error: "Unknown agent action." });
   }
@@ -183,6 +183,7 @@ module.exports = async function handler(req, res) {
     }
 
     const body = await readJson(req);
+    if (action === 'studio-settlement-save') return sendJson(res, 200, { ok: true, ...await require('../lib/studio-settlement').save(body, actor) });
     if (action === 'studio-onboarding-create' || action === 'studio-onboarding-revoke') return sendJson(res, 200, { ok: true, ...await require("../lib/studio-onboarding").run(action, body, actor) });
     if (action === 'studio-ai-verify') return sendJson(res, 200, { ok: true, ...await require('../lib/studio-ai').engine().verify(body, actor) });
     if (action === 'studio-workflow-action') return sendJson(res, 200, { ok: true, ...await require('../lib/studio-workflows').service().action(body, actor) });

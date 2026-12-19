@@ -79,6 +79,7 @@
         }
 
         async function openProjectModal(id = null, providedDocs = null) {
+            document.getElementById('project-settlement')?.remove();
             clearProjectInvitation();
             const version = projectModalVersion;
             currentProjectData = null;
@@ -152,6 +153,7 @@
 
                     // --- POPULATE FINANCIALS TAB ---
                     renderFinancials(d.breakdown, d.currency);
+                    showSettlement();
 
                     // --- POPULATE ROADMAP TAB ---
                     renderRoadmap(d.roadmap, d.status);
@@ -311,6 +313,7 @@
 
         function switchProjectTab(tabId) {
             currentTab = tabId;
+            showSettlement();
 
             // Hide all content
             document.querySelectorAll('.project-tab-content').forEach(el => el.classList.add('hidden'));
@@ -471,8 +474,9 @@
                 return;
             }
 
+            const { settlement, onboarding, ...pdfProject } = currentProjectData;
             const request = {
-                ...currentProjectData,
+                ...pdfProject,
                 customerName: currentProjectData.clientName,
                 customerEmail: currentProjectData.clientEmail
             };
@@ -510,6 +514,7 @@
         }
 
         function closeProjectModal() {
+            document.getElementById('project-settlement')?.remove();
             clearProjectInvitation();
             editingProjectId = null; // Reset to avoid stale state
             document.getElementById('project-modal').classList.add('hidden');
@@ -517,6 +522,12 @@
         }
 
         async function saveProject() {
+            const payment = document.getElementById('project-settlement');
+            if (payment?.dataset.busy === 'true' || payment?.dataset.dirty === 'true') {
+                switchProjectTab('financials');
+                payment.querySelector('button').focus();
+                return;
+            }
             // Spread the loaded studio first so legacy fields (goals, audience,
             // tone, keywords, content) survive even though the simplified Brief
             // tab no longer edits them.

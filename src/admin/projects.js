@@ -4,7 +4,7 @@
 
         const projectQueues = {
             all: 'All', waiting: 'Awaiting brief', received: 'Received', expired: 'Expired',
-            renewal: 'Renewals', handover: 'Handover due'
+            balance: 'Outstanding', unsigned: 'Unsigned', renewal: 'Renewals', handover: 'Handover due'
         };
 
         // Renewal inputs are calendar dates. Compare using local days, even across DST.
@@ -26,6 +26,20 @@
             }
 
             const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+            const payment = data.settlement;
+            if (payment && ['EUR', 'TRY'].includes(payment.currency)) {
+                const { balance, balanceLabel, depositLeft, depositLabel } = settlementSummary(payment);
+                if (!payment.signedOn) {
+                    queues.push('unsigned');
+                    lines.push('Signature not recorded');
+                }
+                if (balance > 0) queues.push('balance');
+                if (depositLeft > 0) lines.push(depositLabel);
+                const due = Date.parse(payment.dueOn);
+                const deadline = !balance || !Number.isFinite(due) ? '' :
+                    due < today ? ' · overdue' : due === today ? ' · due today' : ' · due ' + payment.dueOn;
+                lines.push(balanceLabel + deadline);
+            }
             const renewals = [];
             for (const provider of studioProviders) {
                 const account = data.studio?.accounts?.[provider.toLowerCase()];
