@@ -83,6 +83,7 @@
             clearProjectInvitation();
             const version = projectModalVersion;
             currentProjectData = null;
+            renderRoadmap();
             renderStudioAccounts();
             renderHandover();
             editingProjectId = id;
@@ -156,7 +157,7 @@
                     showSettlement();
 
                     // --- POPULATE ROADMAP TAB ---
-                    renderRoadmap(d.roadmap, d.status);
+                    renderRoadmap(d.roadmap);
 
                     // --- POPULATE WORKFLOW UI ---
                     setWorkflowUI(d.workflowStage || 'lead', !!d.finalApproved);
@@ -391,89 +392,127 @@
             totalDisplay.innerText = formatMoney(breakdown.finalTotal);
         }
 
-        function renderRoadmap(roadmapData, projectStatus) {
+        function renderRoadmap(roadmapData) {
             const container = document.getElementById('roadmap-container');
-
-            // Default Timeline
-            const phases = [
-                { id: 'p_init', label: 'Initiation Protocol', sub: 'Proposal Signed, Deposit Cleared', icon: 'flag' },
-                { id: 'p_design', label: 'Design & Architecture', sub: 'Wireframes, UI Approval', icon: 'pen-tool' },
-                { id: 'p_dev', label: 'Core Development', sub: 'Frontend, Backend, Database', icon: 'code' },
-                { id: 'p_qa', label: 'Quality Assurance', sub: 'Testing, Bug Fixes, Security', icon: 'shield-check' },
-                { id: 'p_deploy', label: 'Live Deployment', sub: 'DNS, SSL, Final Handover', icon: 'rocket' }
-            ];
-
-            // A project status alone cannot confirm a signature or deposit.
-            const currentData = roadmapData || {};
-
-            let html = '';
-            phases.forEach((phase, idx) => {
-                const state = currentData[phase.id] || { done: false, date: null };
-                const isLast = idx === phases.length - 1;
-                const isDone = state.done;
-
-                html += `
-                    <div class="relative pl-12 group transition-all duration-300">
-                        <!-- Line Connector -->
-                        ${!isLast ? `<div class="absolute left-6 top-10 bottom-[-32px] w-0.5 ${isDone ? 'bg-taurusGold' : 'bg-white/10'} group-hover:bg-taurusGold/50 transition-colors"></div>` : ''}
-
-                        <!-- Status Dot -->
-                        <div onclick="togglePhase('${phase.id}')" class="absolute left-0 top-0 w-12 h-12 rounded-full border-2 ${isDone ? 'bg-taurusGold border-taurusGold text-black' : 'bg-black border-white/20 text-gray-500 hover:border-taurusGold hover:text-white'} flex items-center justify-center cursor-pointer transition-all z-10 shadow-lg">
-                            <i data-lucide="${isDone ? 'check' : phase.icon}" class="w-5 h-5"></i>
-                        </div>
-
-                        <!-- Content -->
-                        <div onclick="togglePhase('${phase.id}')" class="bg-white/5 border ${isDone ? 'border-taurusGold/30 bg-taurusGold/5' : 'border-white/5'} rounded-xl p-5 cursor-pointer hover:border-taurusGold/30 transition-all">
-                            <div class="flex justify-between items-start">
-                                <div>
-                                    <h4 class="text-sm font-bold ${isDone ? 'text-white' : 'text-gray-400'} uppercase tracking-wider">${phase.label}</h4>
-                                    <p class="text-xs text-gray-500 mt-1">${phase.sub}</p>
-                                </div>
-                                ${isDone ? `<span class="text-[9px] font-mono text-taurusGold bg-taurusGold/10 px-2 py-1 rounded border border-taurusGold/20">${state.date ? new Date(state.date).toLocaleDateString() : 'COMPLETED'}</span>` : ''}
+            if (!currentProjectData) {
+                container.textContent = 'Save this project before updating its roadmap.';
+                return;
+            }
+            const saved = currentProjectData.studio?.handover || {};
+            const remaining = Object.keys(handoverTasks).filter(key => saved[key] !== true).length;
+            const reviews = projectReviewQueues(roadmapData);
+            const openReviews = reviews.approval + reviews.revisions;
+            const delivery = remaining ? remaining + ' handover tasks remaining' : 'Handover checklist complete';
+            container.innerHTML = projectRoadmapPhases.map(phase => {
+                const state = roadmapData?.[phase.id] || {};
+                const status = phaseReviewStatus(state);
+                const isDone = state.done === true;
+                const actions = Object.keys(phaseReviewTransitions[status]);
+                const history = Array.isArray(state.review?.history) ? state.review.history : [];
+                const blocked = !isDone && roadmapCompletionBlocked(roadmapData, phase.id);
+                const title = phase.id + '-title';
+                return `
+                    <section aria-labelledby="${title}" class="bg-white/5 border border-white/10 rounded-xl p-4 sm:p-5 space-y-3">
+                        <div class="flex flex-wrap gap-3 justify-between items-start">
+                            <div>
+                                <h4 id="${title}" class="text-sm font-bold text-white uppercase tracking-wider">${phase.label}</h4>
+                                <p class="text-xs text-gray-400 mt-1">${phase.sub}</p>
                             </div>
+                            <button type="button" aria-pressed="${isDone}" ${blocked ? 'disabled' : ''} aria-label="${isDone ? 'Reopen' : 'Complete'} ${phase.label}"
+                                data-phase="${phase.id}" data-action="toggle"
+                                class="text-xs font-bold border border-taurusGold/30 rounded-lg px-3 py-2 text-taurusGold disabled:opacity-50">
+                                ${isDone ? 'Completed · Reopen' : 'Mark complete'}
+                            </button>
                         </div>
-                    </div>
-                `;
-            });
-            container.innerHTML = html;
+                        <div class="text-xs text-gray-300">
+                            ${status === 'none' ? 'No client review recorded' : phaseReviewLabels[status] + ' · Version ' + escapeAdminText(state.review.version)}
+                        </div>
+                        ${phase.id === 'p_deploy' ? `
+                            <div class="flex flex-wrap gap-2 items-center text-xs text-gray-300">
+                                <span>${delivery}${openReviews ? ' · ' + openReviews + ' open client reviews' : ''}</span>
+                                <button type="button" data-action="handover" class="text-taurusGold underline">Open handover checklist</button>
+                            </div>` : ''}
+                        <details class="text-sm text-gray-300">
+                            <summary class="cursor-pointer text-taurusGold">${history.length ? 'Client review history (' + history.length + ')' : 'Client review'}</summary>
+                            ${history.length ? '<ol class="space-y-2 my-3">' + [...history].reverse().map(entry =>
+                                '<li><strong>V' + escapeAdminText(entry.version) + ' · ' +
+                                escapeAdminText(phaseReviewLabels[entry.status] || 'Review update') + '</strong> · ' +
+                                escapeAdminText(String(entry.at || '').slice(0, 10)) +
+                                (entry.note ? '<p class="whitespace-pre-wrap break-words">' + escapeAdminText(entry.note) + '</p>' : '') + '</li>'
+                            ).join('') + '</ol>' : ''}
+                            <label for="${phase.id}-note" class="block text-xs mt-3 mb-1">Review note (required for revision requests)</label>
+                            <textarea id="${phase.id}-note" maxlength="500" rows="2" class="w-full rounded-lg bg-black border border-white/20 p-2 text-white"></textarea>
+                            <div class="flex flex-wrap gap-2 mt-2">
+                                ${actions.map(action => `<button type="button" data-phase="${phase.id}" data-action="${action}"
+                                    class="text-xs border border-white/20 rounded-lg px-3 py-2 hover:border-taurusGold">${phaseReviewActions[action]}</button>`).join('')}
+                            </div>
+                            <p class="text-xs text-gray-400 mt-2">Internal record only. No message is sent to the client.</p>
+                        </details>
+                    </section>`;
+            }).join('');
+            container.onclick = event => {
+                const button = event.target.closest('button[data-action]');
+                if (!button || !container.contains(button)) return;
+                const { phase, action } = button.dataset;
+                if (action === 'handover') {
+                    switchProjectTab('studio');
+                    document.getElementById('handover-access')?.focus();
+                } else {
+                    saveRoadmapPhase(phase, action, document.getElementById(phase + '-note')?.value || '', button);
+                }
+            };
         }
 
         let phaseSaveBusy = false;
-        async function togglePhase(phaseId) {
-            if (!editingProjectId || !currentProjectData || phaseSaveBusy ||
-                !['p_init', 'p_design', 'p_dev', 'p_qa', 'p_deploy'].includes(phaseId)) return;
+        async function saveRoadmapPhase(phaseId, action, note, trigger) {
+            if (!editingProjectId || !currentProjectData || phaseSaveBusy) return;
             const projectId = editingProjectId;
             const project = currentProjectData;
-            const ref = db.collection('projects').doc(projectId);
+            const container = document.getElementById('roadmap-container');
+            const expected = phaseReviewFingerprint(project.roadmap?.[phaseId]);
+            const at = new Date().toISOString();
+            const isCurrent = () => editingProjectId === projectId && currentProjectData === project;
+            container.querySelector('[data-roadmap-alert]')?.remove();
             phaseSaveBusy = true;
+            trigger.disabled = true;
+            container.setAttribute('aria-busy', 'true');
             try {
+                const ref = db.collection('projects').doc(projectId);
                 const roadmap = await db.runTransaction(async tx => {
                     const snapshot = await tx.get(ref);
                     if (!snapshot.exists) throw new Error('Project not found.');
-                    const roadmap = { ...(snapshot.data().roadmap || {}) };
-                    const previous = roadmap[phaseId] || {};
-                    const done = !previous.done;
-                    roadmap[phaseId] = { ...previous, done, date: done ? new Date().toISOString() : null };
-                    tx.update(ref, { roadmap });
-                    return roadmap;
+                    const updated = changeRoadmapPhase(snapshot.data().roadmap || {}, phaseId, action, note, expected, at);
+                    tx.update(ref, { roadmap: updated });
+                    return updated;
                 });
-                if (editingProjectId === projectId && currentProjectData === project) {
+                if (isCurrent()) {
                     project.roadmap = roadmap;
-                    renderRoadmap(roadmap, project.status);
-                    lucide.createIcons();
+                    renderRoadmap(roadmap);
+                    const section = document.getElementById(phaseId + '-title')?.closest('section');
+                    if (action !== 'toggle' && section) {
+                        section.querySelector('details').open = true;
+                        section.querySelector('summary').focus();
+                    } else {
+                        section?.querySelector('[data-action="toggle"]')?.focus();
+                    }
                 }
             } catch (error) {
-                console.error('Roadmap save failed', error);
-                if (editingProjectId === projectId && currentProjectData === project) {
-                    const container = document.getElementById('roadmap-container');
+                if (isCurrent()) {
                     const notice = document.createElement('p');
                     notice.setAttribute('role', 'alert');
+                    notice.tabIndex = -1;
+                    notice.dataset.roadmapAlert = '';
                     notice.className = 'text-sm text-red-400';
-                    notice.textContent = 'Could not confirm the phase update. Reopen this project before retrying.';
+                    const known = /^(This phase |This review |Keep review |Add the |Record approval |Project not found)/;
+                    notice.textContent = known.test(error.message) ? error.message :
+                        'Could not confirm the update. Reopen the project before retrying.';
                     container.prepend(notice);
+                    notice.focus();
                 }
             } finally {
                 phaseSaveBusy = false;
+                trigger.disabled = false;
+                container.removeAttribute('aria-busy');
             }
         }
 
@@ -488,7 +527,7 @@
                 return;
             }
 
-            const { settlement, onboarding, ...pdfProject } = currentProjectData;
+            const { settlement, onboarding, roadmap, ...pdfProject } = currentProjectData;
             const request = {
                 ...pdfProject,
                 customerName: currentProjectData.clientName,

@@ -4,7 +4,8 @@
 
         const projectQueues = {
             all: 'All', waiting: 'Awaiting brief', received: 'Received', expired: 'Expired',
-            balance: 'Outstanding', unsigned: 'Unsigned', renewal: 'Renewals', handover: 'Handover due'
+            balance: 'Outstanding', unsigned: 'Unsigned', renewal: 'Renewals', handover: 'Handover due',
+            approval: 'Awaiting approval', revisions: 'Open revisions'
         };
 
         // Renewal inputs are calendar dates. Compare using local days, even across DST.
@@ -58,10 +59,22 @@
                 lines.push(provider + ' renewal · ' + when + (renewals.length > 1 ? ' (+' + (renewals.length - 1) + ')' : ''));
             }
 
+            const review = projectReviewQueues(data.roadmap);
+            for (const [key, label] of [['approval', 'Awaiting approval'], ['revisions', 'Open revisions']]) {
+                if (review[key]) {
+                    queues.push(key);
+                    lines.push(label + ' · ' + review[key]);
+                }
+            }
             const tasks = Object.keys(handoverTasks);
             const remaining = tasks.filter(key => data.studio?.handover?.[key] !== true);
             if (!remaining.length) {
-                lines.push('Handover complete');
+                if (review.approval || review.revisions) {
+                    queues.push('handover');
+                    lines.push('Handover checklist complete · client review open');
+                } else {
+                    lines.push('Handover complete');
+                }
             } else if (remaining.length < tasks.length || data.workflowStage === 'approved' ||
                        data.status === 'completed' || data.roadmap?.p_deploy?.done === true) {
                 queues.push('handover');

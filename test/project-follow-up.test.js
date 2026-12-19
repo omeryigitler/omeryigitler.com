@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 function workspace(context = {}) {
-    const source = ['search', 'collection-ui', 'projects', 'project-onboarding', 'project-modal']
+    const source = ['search', 'collection-ui', 'project-roadmap', 'projects', 'project-onboarding', 'project-modal']
         .map(name => fs.readFileSync(path.join(__dirname, '../src/admin', name + '.js'), 'utf8')).join('\n');
     return vm.runInNewContext(source + '\n;({ projectFollowUp, loadProjects, handleGlobalSearch })', {
         window: {}, activeTab: 'projects', projectsUnsubscribe: null, ...context
