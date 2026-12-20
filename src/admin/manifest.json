@@ -10,6 +10,7 @@
   "quote-records.js",
   "project-records.js",
   "inbox.js",
+  "project-intake.js",
   "quotes.js",
   "clients.js",
   "project-roadmap.js",

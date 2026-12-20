@@ -53,6 +53,17 @@ function sanitizeConfig(input) {
   };
 }
 
+// Notification defaults are not evidence of what the sender requested.
+function submittedScope(input, config) {
+  if (!config) return null;
+  const scope = { ...config };
+  for (const field of ["country", "siteType", "designType", "deliverySpeed", "maintenanceLevel"]) {
+    if (input[field] !== config[field]) delete scope[field];
+  }
+  if (Number(input.pageCount) !== config.pageCount) delete scope.pageCount;
+  return scope;
+}
+
 function configSummary(config) {
   if (!config) return "";
   return [
@@ -392,20 +403,22 @@ async function contactHandler(req, res) {
 
     const serverTimestamp = admin.firestore.FieldValue.serverTimestamp();
     try {
-      const messageRef = await db.collection("messages").add({
+      // Client selection and project creation happen after review in Agency.
+      const scope = submittedScope(body.config, config);
+      await db.collection("messages").add({
         name,
         email,
         message,
-        config: config || null,
-        country: config?.country || "TR",
-        siteType: config?.siteType || null,
-        projectType: config?.siteType || null,
-        designType: config?.designType || null,
-        pageCount: config?.pageCount || null,
-        features: config?.features || [],
-        selectedAddons: config?.addons || [],
-        deliverySpeed: config?.deliverySpeed || null,
-        maintenanceLevel: config?.maintenanceLevel || null,
+        config: scope,
+        country: scope?.country || null,
+        siteType: scope?.siteType || null,
+        projectType: scope?.siteType || null,
+        designType: scope?.designType || null,
+        pageCount: scope?.pageCount || null,
+        features: scope?.features || [],
+        selectedAddons: scope?.addons || [],
+        deliverySpeed: scope?.deliverySpeed || null,
+        maintenanceLevel: scope?.maintenanceLevel || null,
         source: config ? "project-configurator" : "contact-form",
         status: "new",
         read: false,
@@ -414,13 +427,6 @@ async function contactHandler(req, res) {
         timestamp: serverTimestamp
       });
       stored = true;
-      try {
-        await require('../lib/studio-leads').service().prepare(messageRef.id);
-      } catch (error) {
-        // The durable message remains retryable if downstream preparation fails.
-        console.warn('[contact] lead preparation pending', { requestId, code: error?.code || 'pipeline_unavailable' });
-        await messageRef.set({ pipelineStatus: 'pending', pipelineVersion: 1 }, { merge: true }).catch(() => {});
-      }
     } catch (error) {
       console.error("[contact] message write failed", { requestId, error: error?.message });
     }
@@ -466,6 +472,7 @@ module.exports._test = {
   allowedTurnstileHosts,
   rateLimitKey,
   sanitizeConfig,
+  submittedScope,
   verifyTurnstile,
   sendResendEmail
 };

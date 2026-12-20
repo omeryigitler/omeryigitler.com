@@ -86,8 +86,18 @@
                 const breakdown = payload.breakdown;
                 const pricingMessageId = request?.messageId || payload.messageId || pricingContextMessageId || null;
                 let pricingProjectId = payload.projectId || pricingContextProjectId || editingProjectId || null;
-                if (!pricingProjectId && pricingMessageId) {
-                    pricingProjectId = await getOrCreateProjectFromMessage(pricingMessageId, null, false);
+                if (pricingMessageId) {
+                    try {
+                        const linked = await requestIntake({ messageId: pricingMessageId });
+                        if (!linked.projectId || (pricingProjectId && linked.projectId !== pricingProjectId)) {
+                            throw new Error('Review the linked project in Messages before saving a proposal.');
+                        }
+                        pricingProjectId = linked.projectId;
+                    } catch (error) {
+                        event.source.postMessage({ type: 'QUOTE_SAVED', success: false }, location.origin);
+                        systemAlert('PROPOSAL NOT SAVED', error.message, 'alert-triangle');
+                        return;
+                    }
                 }
 
                 let linkedMessageId = pricingMessageId || null;

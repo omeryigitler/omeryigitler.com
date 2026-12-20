@@ -43,6 +43,23 @@
                 (phaseId === 'p_deploy' && (review.approval > 0 || review.revisions > 0));
         }
 
+        // Final approval and manual archiving must check the latest review, even across tabs.
+        async function saveCompletedProject(projectId, patch) {
+            const ref = db.collection('projects').doc(projectId);
+            const saved = await db.runTransaction(async tx => {
+                const snapshot = await tx.get(ref);
+                if (!snapshot.exists) throw new Error('Project not found.');
+                const project = snapshot.data();
+                if (roadmapCompletionBlocked(project.roadmap, 'p_deploy')) return false;
+                if (patch.finalApproved && project.finalApproved && project.status === 'completed') return true;
+                tx.update(ref, patch);
+                return true;
+            });
+            if (!saved) systemAlert('CLIENT REVIEW OPEN',
+                'Resolve open approvals and revisions in Roadmap before closing the project.', 'alert-triangle');
+            return saved;
+        }
+
         // Include the event count so a stale tab cannot apply a decision to a later submission.
         function phaseReviewFingerprint(phase) {
             return JSON.stringify([phase?.done === true, phase?.date || null,
@@ -78,5 +95,9 @@
                 history: [...history, { action, status: nextStatus, version, note: comment, at }]
             };
             const reopen = ['request', 'revise', 'resubmit'].includes(action);
-            return { ...roadmap, [phaseId]: { ...previous, ...(reopen ? { done: false, date: null } : {}), review } };
+            const updated = { ...roadmap, [phaseId]: { ...previous, ...(reopen ? { done: false, date: null } : {}), review } };
+            if (reopen && updated.p_deploy?.done === true) {
+                updated.p_deploy = { ...updated.p_deploy, done: false, date: null };
+            }
+            return updated;
         }

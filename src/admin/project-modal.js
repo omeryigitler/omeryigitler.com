@@ -81,6 +81,7 @@
         async function openProjectModal(id = null, providedDocs = null, initialTab = 'overview') {
             document.getElementById('project-settlement')?.remove();
             clearProjectInvitation();
+            document.getElementById('p-source').textContent = '';
             const version = projectModalVersion;
             currentProjectData = null;
             renderRoadmap();
@@ -114,6 +115,9 @@
                     pricingContextMessageId = d.messageId || d.sourceMessageId || null;
 
                     renderProjectInvitation(id, d.onboarding || {});
+                    const source = document.getElementById('p-source');
+                    if (pricingContextMessageId) source.textContent = ['Message ' + pricingContextMessageId, d.source].filter(Boolean).join(' · ');
+                    else if (d.quoteId) source.textContent = 'Proposal ' + d.quoteId;
                     // --- POPULATE HEADER ---
                     document.getElementById('p-header-id').innerText = '#' + (d.projectNumber || 'UNK');
                     document.getElementById('p-header-date').innerText = d.createdAt?.toDate().toISOString().split('T')[0] || new Date().toISOString().split('T')[0];
@@ -143,7 +147,7 @@
 
                         if (addonsList.length > 0) {
                             addonsContainer.innerHTML = addonsList.map(addon =>
-                                `<span class="px-2 py-0.5 rounded bg-taurusGold/10 text-taurusGold text-[10px] font-bold border border-taurusGold/20">${typeof addon === 'string' ? addon.trim() : addon}</span>`
+                                `<span class="px-2 py-0.5 rounded bg-taurusGold/10 text-taurusGold text-[10px] font-bold border border-taurusGold/20">${escapeAdminText(addon)}</span>`
                             ).join('');
                         } else {
                             addonsContainer.innerHTML = '<span class="text-xs text-gray-500 italic">No add-ons selected</span>';
@@ -160,7 +164,7 @@
                     renderRoadmap(d.roadmap);
 
                     // --- POPULATE WORKFLOW UI ---
-                    setWorkflowUI(d.workflowStage || 'lead', !!d.finalApproved);
+                    setWorkflowUI(d.workflowStage || 'lead', !!d.finalApproved && d.status === 'completed');
 
                     // --- POPULATE STUDIO TAB ---
                     const studio = d.studio || {};
@@ -482,7 +486,12 @@
                 const roadmap = await db.runTransaction(async tx => {
                     const snapshot = await tx.get(ref);
                     if (!snapshot.exists) throw new Error('Project not found.');
-                    const updated = changeRoadmapPhase(snapshot.data().roadmap || {}, phaseId, action, note, expected, at);
+                    const { roadmap = {}, status } = snapshot.data();
+                    if (status === 'completed' && (action === 'request' ||
+                        (action === 'revise' && phaseReviewStatus(roadmap?.[phaseId]) === 'approved'))) {
+                        throw new Error('Reopen the project in Overview and save before starting another review.');
+                    }
+                    const updated = changeRoadmapPhase(roadmap, phaseId, action, note, expected, at);
                     tx.update(ref, { roadmap: updated });
                     return updated;
                 });
@@ -504,7 +513,7 @@
                     notice.tabIndex = -1;
                     notice.dataset.roadmapAlert = '';
                     notice.className = 'text-sm text-red-400';
-                    const known = /^(This phase |This review |Keep review |Add the |Record approval |Project not found)/;
+                    const known = /^(This phase |This review |Keep review |Add the |Record approval |Project not found|Reopen the project )/;
                     notice.textContent = known.test(error.message) ? error.message :
                         'Could not confirm the update. Reopen the project before retrying.';
                     container.prepend(notice);
@@ -559,14 +568,6 @@
             return match ? match[1].trim() : 'N/A';
         }
 
-        // Helper function to open project modal with pre-filled data (legacy wrapper)
-        function openProjectModalWithData(data) {
-            openProjectModal(null); // Open new
-            document.getElementById('p-client').value = data.client || '';
-            document.getElementById('p-email').value = data.email || '';
-            document.getElementById('p-requests').value = data.requests || '';
-        }
-
         function closeProjectModal() {
             document.getElementById('project-settlement')?.remove();
             clearProjectInvitation();
@@ -576,6 +577,7 @@
         }
 
         async function saveProject() {
+            if (phaseSaveBusy || !currentProjectData) return;
             const payment = document.getElementById('project-settlement');
             if (payment?.dataset.busy === 'true' || payment?.dataset.dirty === 'true') {
                 switchProjectTab('financials');
@@ -619,7 +621,9 @@
                 timestamp: firebase.firestore.FieldValue.serverTimestamp()
             };
             const targetId = editingProjectId || pricingContextProjectId;
-            if (targetId) {
+            if (targetId && data.status === 'completed') {
+                if (!await saveCompletedProject(targetId, data)) return;
+            } else if (targetId) {
                 await db.collection('projects').doc(targetId).update(data);
             } else {
                 await saveProjectToFirestore(data);

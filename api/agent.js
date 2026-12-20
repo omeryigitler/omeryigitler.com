@@ -193,7 +193,7 @@ module.exports = async function handler(req, res) {
     if (action === 'studio-draft-decision') return sendJson(res, 200, { ok: true, ...await require('../lib/studio-runner').service().decide(body, actor) });
     if (action === 'studio-pricing-save') return sendJson(res, 200, { ok: true, ...await require('../lib/studio-leads').service().save(body, actor) });
     if (action === 'studio-pricing-settings') return sendJson(res, 200, { ok: true, ...await require('../lib/studio-leads').service().saveSettings(body, actor) });
-    if (action === 'studio-lead-process') return sendJson(res, 200, { ok: true, ...await require('../lib/studio-leads').service().prepare(String(body.messageId || '')) });
+    if (action === 'studio-lead-process') return sendJson(res, 200, { ok: true, ...await require('../lib/studio-leads').service().prepare(body, actor) });
     if (action === 'studio-settings') {
       const result = await require('../lib/studio-ai').engine().save(body.settings, actor.id);
       return sendJson(res, 200, { ok: true, ...result });

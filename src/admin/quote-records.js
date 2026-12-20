@@ -242,8 +242,18 @@
             if (!db) return null;
 
             try {
-                // Get or create client
-                const client = await getOrCreateClient(quoteData.clientEmail, quoteData.clientName);
+                // A proposal from a request must stay on the reviewed client.
+                let client;
+                if (messageId || quoteData.projectId) {
+                    const projectId = quoteData.projectId || (await requestIntake({ messageId })).projectId;
+                    if (!projectId) return null;
+                    const project = (await db.collection('projects').doc(projectId).get()).data();
+                    if (!project?.clientId || (messageId && (project.messageId || project.sourceMessageId) !== messageId)) return null;
+                    client = { id: project.clientId };
+                    quoteData = { ...quoteData, projectId };
+                } else {
+                    client = await getOrCreateClient(quoteData.clientEmail, quoteData.clientName);
+                }
                 if (!client) {
                     console.error('Failed to get/create client');
                     return null;

@@ -191,7 +191,7 @@
                                 </div>
 
                                 <!-- Linked Project Badge -->
-                                ${quote.projectId ? '<div class="mt-3 flex items-center gap-2"><i data-lucide="rocket" class="w-3 h-3 text-green-400"></i><span class="text-xs text-green-400 font-bold">Project linked</span></div>' : ''}
+                                ${quote.projectId ? `<button data-id="${escapeAdminText(quote.projectId)}" onclick="openLinkedProject(this.dataset.id)" class="mt-3 text-xs text-taurusGold">Open project</button>` : ''}
 
                                 <!-- Actions -->
                                 <div class="mt-4 pt-4 border-t border-white/5 flex flex-wrap gap-2">
@@ -203,7 +203,7 @@
                                         class="px-3 py-2 rounded-lg bg-blue-500/10 text-blue-400 border border-blue-500/25 hover:bg-blue-500 hover:text-white text-[10px] font-black uppercase tracking-widest transition-all">Mark Sent</button>` : ''}
                                     ${quote.status === 'sent' ? `<button onclick="setQuoteStatus('${quote.id}','accepted'); event.stopPropagation()"
                                         class="px-3 py-2 rounded-lg bg-green-500/10 text-green-400 border border-green-500/25 hover:bg-green-500 hover:text-white text-[10px] font-black uppercase tracking-widest transition-all">Mark Accepted</button>` : ''}
-                                    ${quote.status === 'accepted' && !quote.projectId ? `<button onclick="createProjectFromQuote('${quote.id}'); event.stopPropagation()"
+                                    ${quote.status === 'accepted' && !quote.projectId ? `<button onclick="reviewIntake({ quoteId: '${quote.id}' }); event.stopPropagation()"
                                         class="px-3 py-2 rounded-lg bg-green-500/10 text-green-400 border border-green-500/25 hover:bg-green-500 hover:text-white text-[10px] font-black uppercase tracking-widest transition-all">Create Project</button>` : ''}
                                 </div>
                             </div>

@@ -5,9 +5,7 @@
         let db;
         let messagesMap = {};
         let intelDataMap = {}; // Global store for visitor data
-        let currentOpenedMessageId = null;
         let isGeneratingBackgroundPDF = false; // Track background generation
-        let autoPipelineUnsubscribe = null;
         let messagesUnsubscribe = null;
         let quotesUnsubscribe = null;
         let clientsUnsubscribe = null;
@@ -38,10 +36,6 @@
             window.TaurusGlobe.init('taurus-globe');
             window.TaurusGlobe.resize();
         }
-
-        // --- AUTO PIPELINE CONFIG ---
-        const AUTO_PIPELINE_ENABLED = true; // Full auto; only final approval is manual
-        const autoPipelineLocks = new Set();
 
         // --- PDF CONFIG ---
         const USE_SERVER_PDF = true; // Vercel PDF generation (recommended)
@@ -265,28 +259,6 @@
             };
         }
 
-        function buildQuoteRequestFromMessage(message) {
-            const features = message.config?.features || message.features || [];
-            return {
-                customerName: message.name || 'Unknown',
-                customerEmail: message.email || '',
-                country: message.country || 'TR',
-                siteType: message.siteType || message.projectType || 'CORPORATE',
-                pageCount: Number(message.pageCount || 10),
-                designType: message.designType || 'TEMPLATE',
-                isMultiLang: !!message.isMultiLang || features.includes('multilang'),
-                hasSeo: !!message.hasSeo || features.includes('seo'),
-                hasGraphics: !!message.hasGraphics || features.includes('graphics'),
-                hasUx: !!message.hasUx || features.includes('ux'),
-                hasCrm: !!message.hasCrm || features.includes('crm'),
-                deliverySpeed: message.deliverySpeed || 'STANDARD',
-                maintenanceLevel: message.maintenanceLevel || 'NONE',
-                selectedAddons: Array.isArray(message.selectedAddons) ? message.selectedAddons : [],
-                discountType: 'FIXED',
-                discountValue: 0
-            };
-        }
-
         // Helper: Format Referrer Source
         function getReferrerInfo(ref) {
             if (!ref || ref === 'Direct') return { label: 'Direct Entry', icon: 'zap' };
@@ -334,7 +306,6 @@
 
                         setupRealtimeListeners();
                         loadTrafficChart();
-                        startAutoPipelineListener();
                         window.dispatchEvent(new Event('taurus:admin-ready'));
 
                         // Live Metadata Update

@@ -70,14 +70,13 @@ The former `/admin` and `/admin.html` addresses redirect at the routing layer to
 Startpage. The private compatibility runtime is served through authenticated
 `/workspace.html`; it is an internal module, not a second admin navigation UI.
 
-After a valid contact form submission is durably stored, the server prepares a
-linked client, project and draft proposal in one idempotent transaction. It
-uses the submitted configuration including feature flags and current shared
-pricing settings. The workspace does not need to be open. Failed preparation
-leaves the message marked pending; opening the operations workspace retries
-through the same server service. The browser no longer runs an alternate record
-creation pipeline. No proposal is sent, project finalized or contract accepted
-automatically. PDFs remain generated on demand from the existing project tools.
+Incoming requests stay in Messages until an operator reviews the source and
+selects a client or explicitly creates a new one. A shared email address alone
+does not identify a client. The Gateway admin confirms the preview through
+`studio-lead-process`. One transaction links the message, client, project and
+any existing proposal. A complete configuration still produces a priced draft
+using shared rates. Requests without sufficient scope can be priced later.
+Retries reopen the original project. No proposal or brief invitation is sent.
 
 ![Verified pricing UI with synthetic example data](../agency-pricing-preview.png)
 

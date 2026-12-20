@@ -4,10 +4,10 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const source = ['search', 'project-roadmap', 'projects', 'project-onboarding', 'project-modal']
+const source = ['search', 'workflow', 'project-roadmap', 'projects', 'project-onboarding', 'project-modal']
     .map(name => fs.readFileSync(path.join(__dirname, '../src/admin', name + '.js'), 'utf8')).join('\n');
 function app(context = {}) {
-    return vm.runInNewContext(source + '\n;if (typeof fixtureProject !== "undefined") currentProjectData = fixtureProject; ({ changeRoadmapPhase, phaseReviewFingerprint, projectFollowUp, renderRoadmap })',
+    return vm.runInNewContext(source + '\n;if (typeof fixtureProject !== "undefined") currentProjectData = fixtureProject; ({ changeRoadmapPhase, phaseReviewFingerprint, projectFollowUp, renderRoadmap, saveProject, finalApproveProject })',
         { window: {}, ...context });
 }
 const now = '2026-12-19T01:10:00.000Z';
@@ -71,8 +71,55 @@ test('open reviews appear in project queues and keep delivery open even when the
     assert.ok(!followUp.queues.includes('handover'));
 });
 
+test('a later revision reopens deployment without dropping prior decisions', () => {
+    let roadmap = run(run({}, 'request'), 'approve');
+    roadmap = run(roadmap, 'toggle', '', 'p_deploy');
+    const revised = run(roadmap, 'revise', 'Update navigation');
+    assert.equal(roadmap.p_deploy.done, true);
+    assert.equal(revised.p_deploy.done, false);
+    assert.equal(revised[phase].review.history[1].status, 'approved');
+    assert.throws(() => run(revised, 'toggle', '', 'p_deploy'), /Record approval/);
+});
+
+test('both final approval and archiving check the latest project before closing it', async () => {
+    const row = { roadmap: run({}, 'request'), status: 'active' };
+    const alerts = [];
+    const status = { value: 'completed' };
+    const { saveProject, finalApproveProject } = app({
+        editingProjectId: 'p', fixtureProject: { roadmap: {} }, // stale tab
+        document: { getElementById: id => id === 'p-status' ? status : id.startsWith('p-') ? { value: '' } : null },
+        systemConfirm: async () => true,
+        systemAlert: title => alerts.push(title),
+        firebase: { firestore: { FieldValue: { serverTimestamp: () => now, arrayUnion: event => [event] } } },
+        db: {
+            collection: name => ({ doc: id => name + '/' + id }),
+            runTransaction: work => work({
+                get: ref => ({ exists: ref === 'projects/p', data: () => row }),
+                update: (_, patch) => Object.assign(row, patch)
+            })
+        }
+    });
+    await saveProject();
+    assert.equal(row.status, 'active');
+    row.roadmap = run(row.roadmap, 'revise', 'Adjust contrast');
+    await finalApproveProject();
+    assert.equal(row.finalApproved, undefined);
+    assert.deepEqual(alerts, ['CLIENT REVIEW OPEN', 'CLIENT REVIEW OPEN']);
+    row.roadmap = run(run(row.roadmap, 'resubmit'), 'approve');
+    status.value = 'active';
+    await finalApproveProject();
+    assert.equal(row.status, 'completed');
+    assert.equal(status.value, row.status);
+    assert.equal(row.finalApproved, true);
+    assert.equal(row.workflowHistory[0].stage, 'approved');
+    row.status = 'active';
+    await finalApproveProject();
+    assert.equal(row.status, 'completed');
+});
+
 test('admin Roadmap writes through its transaction, escapes notes, and leaves state unchanged on save failure', async () => {
     let roadmap = {};
+    let status = 'completed';
     let rejectWrite = false;
     const container = {
         setAttribute() {}, removeAttribute() {}, querySelector() { return null; },
@@ -93,7 +140,7 @@ test('admin Roadmap writes through its transaction, escapes notes, and leaves st
             async runTransaction(work) {
                 if (rejectWrite) throw new Error('offline');
                 const result = await work({
-                    get: async () => ({ exists: true, data: () => ({ roadmap }) }),
+                    get: async () => ({ exists: true, data: () => ({ roadmap, status }) }),
                     update(_ref, patch) { roadmap = patch.roadmap; }
                 });
                 return result;
@@ -107,6 +154,10 @@ test('admin Roadmap writes through its transaction, escapes notes, and leaves st
         await new Promise(resolve => setImmediate(resolve));
         assert.equal(button.disabled, false);
     };
+    await click('request');
+    assert.match(container.error, /Reopen the project/);
+    assert.equal(roadmap[phase], undefined);
+    status = 'active';
     await click('request');
     assert.match(container.innerHTML, /Awaiting approval · Version 1/);
     assert.match(container.innerHTML, /&lt;b&gt;Review&lt;\/b&gt;/);
