@@ -27,7 +27,7 @@ function fixture() {
 }
 
 function ui() {
-  const source = ['project-roadmap', 'projects', 'project-modal', 'project-onboarding', 'project-maintenance', 'project-settlement']
+  const source = ['project-roadmap', 'projects', 'project-modal', 'project-onboarding', 'project-maintenance', 'project-support', 'project-settlement']
     .map(name => fs.readFileSync(path.join(__dirname, '../src/admin', name + '.js'), 'utf8')).join('\n');
   return vm.runInNewContext(source + '\n;({settlementAmount, settlementSummary, projectFollowUp})', { window: {} });
 }

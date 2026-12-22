@@ -199,7 +199,7 @@
             return accounts;
         }
 
-        async function openProjectModal(id = null, providedDocs = null, initialTab = 'overview', initialSection = '') {
+        async function openProjectModal(id = null, providedDocs = null, initialTab = 'overview', initialSection = '', initialRequest = '') {
             document.getElementById('project-settlement')?.remove();
             clearProjectInvitation();
             document.getElementById('p-source').textContent = '';
@@ -209,6 +209,7 @@
             renderStudioAccounts();
             renderHandover();
             renderStudioMaintenance();
+            renderStudioSupport();
             editingProjectId = id;
             pricingContextProjectId = id || null;
             const modal = document.getElementById('project-modal');
@@ -293,9 +294,18 @@
                     renderStudioAccounts(studio.accounts || {});
                     renderHandover(studio.handover || {});
                     renderStudioMaintenance(studio.maintenance);
+                    renderStudioSupport(id, currentProjectData, initialSection === 'support' ? initialRequest : '');
                     if (['roadmap', 'studio', 'financials'].includes(initialTab)) switchProjectTab(initialTab);
                     if (initialTab === 'studio' && initialSection === 'maintenance') {
                         const panel = document.getElementById('studio-maintenance');
+                        if (panel) {
+                            panel.open = true;
+                            panel.scrollIntoView({ block: 'start' });
+                            panel.querySelector('summary')?.focus({ preventScroll: true });
+                        }
+                    }
+                    if (initialTab === 'studio' && initialSection === 'support') {
+                        const panel = document.getElementById('studio-support');
                         if (panel) {
                             panel.open = true;
                             panel.scrollIntoView({ block: 'start' });
@@ -668,7 +678,7 @@
                 return;
             }
 
-            const { settlement, onboarding, roadmap, ...pdfProject } = currentProjectData;
+            const { settlement, onboarding, roadmap, supportRequests, ...pdfProject } = currentProjectData;
             const { accounts: privateInfrastructure, maintenance: privateMaintenance, ...pdfStudio } = pdfProject.studio || {};
             const request = {
                 ...pdfProject,

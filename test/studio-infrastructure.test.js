@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const source = ['project-roadmap', 'projects', 'project-onboarding', 'project-maintenance', 'project-modal']
+const source = ['project-roadmap', 'projects', 'project-onboarding', 'project-maintenance', 'project-support', 'project-modal']
     .map(name => fs.readFileSync(path.join(__dirname, '../src/admin', name + '.js'), 'utf8')).join('\n');
 function app(context = {}) {
     return vm.runInNewContext(source + '\n;({studioAccountFollowUp, studioCalendarDay, studioFeeMinor, studioPublicReference, projectFollowUp, projectNextAction, renderStudioAccounts, readStudioAccounts, saveProject, setProject(data, id) { currentProjectData = data; editingProjectId = id; }})', {

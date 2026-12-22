@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const source = ['search', 'collection-ui', 'project-roadmap', 'projects', 'project-onboarding',
-    'project-settlement', 'project-maintenance', 'project-modal']
+    'project-settlement', 'project-maintenance', 'project-support', 'project-modal']
     .map(name => fs.readFileSync(path.join(__dirname, '../src/admin', name + '.js'), 'utf8')).join('\n');
 function app(context = {}) {
     return vm.runInNewContext(source + '\n;({maintenanceFollowUp, renderStudioMaintenance, readStudioMaintenance, projectFollowUp, projectNextAction, openProjectNextAction, openProjectModal, loadProjects, filterProjects, renderStudioAccounts, saveProject, generateProjectPDF, setProject(data, id) { currentProjectData = data; editingProjectId = id; projectModalVersion++; }})', {
