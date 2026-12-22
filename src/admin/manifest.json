@@ -18,5 +18,6 @@
   "visitors.js",
   "project-onboarding.js",
   "project-settlement.js",
+  "project-maintenance.js",
   "project-modal.js"
 ]

@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 function workspace(context = {}) {
-    const source = ['search', 'collection-ui', 'project-roadmap', 'projects', 'project-onboarding', 'project-modal']
+    const source = ['search', 'collection-ui', 'project-roadmap', 'projects', 'project-onboarding', 'project-maintenance', 'project-modal']
         .map(name => fs.readFileSync(path.join(__dirname, '../src/admin', name + '.js'), 'utf8')).join('\n');
     return vm.runInNewContext(source + '\n;({ projectFollowUp, loadProjects, handleGlobalSearch })', {
         window: {}, activeTab: 'projects', projectsUnsubscribe: null, ...context
@@ -19,7 +19,7 @@ test('pending links expire at the exact deadline, revoked links never count as w
     assert.ok(brief('pending', now.getTime() + 1).queues.includes('waiting'));
     assert.ok(brief('pending', now.getTime()).queues.includes('expired'));
     assert.ok(brief('submitted', null).queues.includes('received'));
-    assert.equal(brief('revoked', null).queues.length, 1);
+    assert.deepEqual(Array.from(brief('revoked', null).queues), ['all', 'maintenance-none']);
 });
 
 test('renewals count each project once, skip unused services and respect local calendar boundaries', () => {
@@ -38,7 +38,7 @@ test('renewals count each project once, skip unused services and respect local c
 
 test('handover starts on approval, archive, deployment or recorded work and clears after all four tasks', () => {
     const handover = { access: true, delivery: true };
-    assert.equal(projectFollowUp({}, now).queues.length, 1);
+    assert.deepEqual(Array.from(projectFollowUp({}, now).queues), ['all', 'maintenance-none']);
     for (const data of [{ workflowStage: 'approved' }, { status: 'completed' }, { roadmap: { p_deploy: { done: true } } }])
         assert.ok(projectFollowUp(data, now).queues.includes('handover'));
     assert.ok(projectFollowUp({ studio: { handover } }, now).lines.includes('Handover · 2 left · Billing'));

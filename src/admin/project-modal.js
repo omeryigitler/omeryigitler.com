@@ -199,7 +199,7 @@
             return accounts;
         }
 
-        async function openProjectModal(id = null, providedDocs = null, initialTab = 'overview') {
+        async function openProjectModal(id = null, providedDocs = null, initialTab = 'overview', initialSection = '') {
             document.getElementById('project-settlement')?.remove();
             clearProjectInvitation();
             document.getElementById('p-source').textContent = '';
@@ -208,6 +208,7 @@
             renderRoadmap();
             renderStudioAccounts();
             renderHandover();
+            renderStudioMaintenance();
             editingProjectId = id;
             pricingContextProjectId = id || null;
             const modal = document.getElementById('project-modal');
@@ -291,7 +292,16 @@
                     const studio = d.studio || {};
                     renderStudioAccounts(studio.accounts || {});
                     renderHandover(studio.handover || {});
+                    renderStudioMaintenance(studio.maintenance);
                     if (['roadmap', 'studio', 'financials'].includes(initialTab)) switchProjectTab(initialTab);
+                    if (initialTab === 'studio' && initialSection === 'maintenance') {
+                        const panel = document.getElementById('studio-maintenance');
+                        if (panel) {
+                            panel.open = true;
+                            panel.scrollIntoView({ block: 'start' });
+                            panel.querySelector('summary')?.focus({ preventScroll: true });
+                        }
+                    }
                     const assets = studio.assets || {};
                     const setVal = (id, val) => {
                         const el = document.getElementById(id);
@@ -659,7 +669,7 @@
             }
 
             const { settlement, onboarding, roadmap, ...pdfProject } = currentProjectData;
-            const { accounts: privateInfrastructure, ...pdfStudio } = pdfProject.studio || {};
+            const { accounts: privateInfrastructure, maintenance: privateMaintenance, ...pdfStudio } = pdfProject.studio || {};
             const request = {
                 ...pdfProject,
                 studio: pdfStudio,
@@ -707,16 +717,17 @@
                 payment.querySelector('button').focus();
                 return;
             }
-            let accounts;
+            let accounts, maintenance;
             try {
                 accounts = readStudioAccounts(currentProjectData.studio?.accounts || {});
+                maintenance = readStudioMaintenance(currentProjectData.studio?.maintenance);
             } catch (error) {
                 if (!error.studioField) throw error;
                 switchProjectTab('studio');
                 const details = error.studioField.closest('details');
                 if (details) details.open = true;
                 error.studioField.focus();
-                systemAlert('CHECK INFRASTRUCTURE', error.message, 'alert-triangle');
+                systemAlert(error.studioAlert || 'CHECK INFRASTRUCTURE', error.message, 'alert-triangle');
                 return;
             }
             // Spread the loaded studio first so legacy fields (goals, audience,
@@ -726,6 +737,7 @@
                 ...((currentProjectData && currentProjectData.studio) || {}),
                 handover: readHandover(currentProjectData?.studio?.handover),
                 accounts,
+                ...(maintenance === undefined ? {} : { maintenance }),
                 brief: document.getElementById('studio-brief')?.value || '',
                 references: document.getElementById('studio-references')?.value || '',
                 sitemap: document.getElementById('studio-sitemap')?.value || '',
@@ -788,8 +800,11 @@
         function filterProjects(s) {
             currentProjectFilter = s;
             updateCollectionFilter('projects', s);
-            document.getElementById('filter-active').className = s === 'active' ? 'h-full flex-1 justify-center px-6 rounded-lg text-[10px] font-black uppercase tracking-widest bg-taurusGold text-black transition-all whitespace-nowrap' : 'h-full flex-1 justify-center px-6 rounded-lg text-[10px] font-black uppercase tracking-widest text-gray-400 hover:text-white transition-all whitespace-nowrap';
-            document.getElementById('filter-completed').className = s === 'completed' ? 'h-full flex-1 justify-center px-6 rounded-lg text-[10px] font-black uppercase tracking-widest bg-taurusGold text-black transition-all whitespace-nowrap' : 'h-full flex-1 justify-center px-6 rounded-lg text-[10px] font-black uppercase tracking-widest text-gray-400 hover:text-white transition-all whitespace-nowrap';
+            for (const [key, id] of [['active', 'filter-active'], ['completed', 'filter-completed'], ['all', 'filter-all-projects']]) {
+                const button = document.getElementById(id);
+                if (button) button.className = 'h-full flex-1 justify-center px-3 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all whitespace-nowrap ' +
+                    (s === key ? 'bg-taurusGold text-black' : 'text-gray-400 hover:text-white');
+            }
             loadProjects();
         }
 

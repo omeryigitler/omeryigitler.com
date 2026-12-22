@@ -3,8 +3,6 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { save } = require('../lib/studio-settlement');
-const handler = require('../api/agent');
 
 const actor = { id: 'studio', role: 'admin', source: 'gateway' };
 const initial = {
@@ -13,6 +11,7 @@ const initial = {
 };
 
 function fixture() {
+  const { save } = require('../lib/studio-settlement');
   const project = { budget: 1200, currency: 'EUR', quoteId: 'q', documents: { contractReady: true } };
   const history = [];
   const db = {
@@ -28,7 +27,7 @@ function fixture() {
 }
 
 function ui() {
-  const source = ['project-roadmap', 'projects', 'project-modal', 'project-onboarding', 'project-settlement']
+  const source = ['project-roadmap', 'projects', 'project-modal', 'project-onboarding', 'project-maintenance', 'project-settlement']
     .map(name => fs.readFileSync(path.join(__dirname, '../src/admin', name + '.js'), 'utf8')).join('\n');
   return vm.runInNewContext(source + '\n;({settlementAmount, settlementSummary, projectFollowUp})', { window: {} });
 }
@@ -83,11 +82,12 @@ test('cards distinguish due today, overdue, paid and untracked projects', () => 
   assert.ok(summary(initial, 21).lines.some(line => line.includes('overdue')));
   const paid = summary({ ...initial, received: 100099, signedOn: '2025-01-02' }, 21);
   assert.ok(paid.lines.includes('Paid in full'));
-  assert.equal(paid.queues.length, 1);
-  assert.equal(summary(null, 21).queues.length, 1);
+  assert.deepEqual(Array.from(paid.queues), ['all', 'maintenance-none']);
+  assert.deepEqual(Array.from(summary(null, 21).queues), ['all', 'maintenance-none']);
 });
 
 test('API enforces POST and existing origin policy before loading data', async () => {
+  const handler = require('../api/agent');
   for (const [method, expected] of [['GET', 405], ['POST', 403]]) {
     const res = { setHeader() {}, end() {} };
     await handler({ method, query: { action: 'studio-settlement-save' },

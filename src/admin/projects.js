@@ -5,7 +5,11 @@
         const projectQueues = {
             all: 'All', waiting: 'Awaiting brief', received: 'Received', expired: 'Expired',
             balance: 'Outstanding', unsigned: 'Unsigned', renewal: 'Renewals', ownership: 'Ownership unclear', handover: 'Handover due',
-            approval: 'Awaiting approval', revisions: 'Open revisions'
+            approval: 'Awaiting approval', revisions: 'Open revisions',
+            'maintenance-active': 'Maintenance active', 'maintenance-ending': 'Maintenance ending',
+            'maintenance-expired': 'Maintenance expired', 'maintenance-none': 'No maintenance recorded',
+            'maintenance-scheduled': 'Maintenance scheduled', 'maintenance-review': 'Maintenance review',
+            'support-open': 'Support open'
         };
 
         // Renewal inputs are calendar dates. Compare using local days, even across DST.
@@ -90,13 +94,22 @@
                 const labels = { access: 'Access', billing: 'Billing', delivery: 'Files', signoff: 'Sign-off' };
                 lines.push('Handover · ' + remaining.length + ' left · ' + labels[remaining[0]]);
             }
-            return { queues, lines, renewals, serviceDelivery };
+            const maintenance = maintenanceFollowUp(data.studio?.maintenance, now);
+            queues.push(maintenance.queue);
+            lines.push(maintenance.label);
+            if (maintenance.openSupport) {
+                queues.push('support-open');
+                lines.push(maintenance.supportLabel);
+            }
+            return { queues, lines, renewals, serviceDelivery, maintenance };
         }
 
         // Read-only priority derived from the same follow-up queues as the filters.
         function projectNextAction(data, now, followUp = projectFollowUp(data, now)) {
             const { queues, lines } = followUp;
-            const action = (label, reason, tab) => ({ label, reason, tab });
+            const action = (label, reason, tab, section) => ({ label, reason, tab, ...(section ? { section } : {}) });
+            const maintenance = followUp.maintenance;
+            const maintenanceAction = (label, reason = maintenance.label) => action(label, reason, 'studio', 'maintenance');
             const payment = data.settlement;
             const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
             const due = Date.parse(payment?.dueOn);
@@ -108,6 +121,8 @@
             const firstRenewal = followUp.renewals?.[0];
             if (queues.includes('renewal') && firstRenewal && firstRenewal.days <= 0)
                 return action(firstRenewal.days < 0 ? 'Review overdue service renewal' : 'Review service renewal due today', renewalReason, 'studio');
+            if (maintenance?.openSupport && maintenance.supportDays !== null && maintenance.supportDays <= 0)
+                return maintenanceAction(maintenance.supportDays < 0 ? 'Review overdue support follow-up' : 'Review support follow-up due today', maintenance.supportLabel);
             if (queues.includes('revisions'))
                 return action('Resolve open revisions', lines.find(line => line.startsWith('Open revisions')), 'roadmap');
             if (queues.includes('approval'))
@@ -116,17 +131,24 @@
                 return action('Complete handover checklist', lines.find(line => line.startsWith('Handover')), 'studio');
             if (balance && Number.isFinite(due) && due <= today + 7 * 86400000)
                 return action('Review upcoming payment', paymentReason, 'financials');
+            if (maintenance?.state === 'expired') return maintenanceAction('Review expired maintenance');
+            if (maintenance?.state === 'review') return maintenanceAction('Check maintenance record');
             if (queues.includes('renewal'))
                 return action('Review upcoming service renewal', renewalReason, 'studio');
             if (queues.includes('ownership'))
                 return action('Clarify service responsibilities', lines.find(line => line.startsWith('Responsibility unclear')), 'studio');
             if (followUp.serviceDelivery?.length)
                 return action('Review service handover', lines.find(line => line.startsWith('Service handover pending')), 'studio');
+            if (maintenance?.openSupport) return maintenanceAction('Review open support request', maintenance.supportLabel);
+            if (maintenance?.state === 'ending') return maintenanceAction('Review maintenance end date');
+            if (maintenance?.needsResponsibility) return maintenanceAction('Clarify maintenance responsibility');
             return null;
         }
 
         async function openProjectNextAction(card) {
-            await openProjectModal(card.dataset.id, null, card.dataset.nextTab);
+            if (card.dataset.nextSection === 'maintenance')
+                await openProjectModal(card.dataset.id, null, 'studio', 'maintenance');
+            else await openProjectModal(card.dataset.id, null, card.dataset.nextTab);
         }
 
         function projectQueueBar(container) {
@@ -145,6 +167,8 @@
                 button.dataset.queue = key;
                 button.textContent = label;
                 if (key === 'renewal') button.title = 'Past renewal dates and the next 30 days';
+                if (key === 'maintenance-ending') button.title = 'Recorded maintenance ending today or within 30 days';
+                if (key === 'maintenance-active') button.title = 'Recorded active maintenance not ending within 30 days';
                 bar.append(button);
             }
             container.before(bar);
@@ -194,7 +218,7 @@
                         const budget = Number(data.budget) || 0;
                         const dueDate = data.dueDate || data.deliveryDate || null;
                         html += `
-                            <div role="button" tabindex="0" data-id="${escapeAdminText(doc.id)}" data-next-tab="${nextAction?.tab || 'overview'}" onclick="openProjectNextAction(this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" data-agency-card class="group bg-white/5 border border-glassBorder rounded-2xl p-5 hover:border-taurusGold/40 transition-all cursor-pointer active:scale-[0.98]">
+                            <div role="button" tabindex="0" data-id="${escapeAdminText(doc.id)}" data-next-tab="${nextAction?.tab || 'overview'}" data-next-section="${nextAction?.section || ''}" onclick="openProjectNextAction(this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" data-agency-card class="group bg-white/5 border border-glassBorder rounded-2xl p-5 hover:border-taurusGold/40 transition-all cursor-pointer active:scale-[0.98]">
                                 <div class="flex items-start justify-between gap-3">
                                     <h3 class="min-w-0 flex-1 text-base font-display font-bold text-white group-hover:text-taurusGold transition-colors leading-snug break-words">${highlightMatch(projectTitle, searchQuery)}</h3>
                                     <span class="flex-none px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${status !== 'completed' ? 'bg-taurusGold text-black' : 'bg-green-500/20 text-green-400 border border-green-500/30'}">${escapeAdminText(status)}</span>

@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const source = ['search', 'workflow', 'project-roadmap', 'projects', 'project-onboarding', 'project-modal']
+const source = ['search', 'workflow', 'project-roadmap', 'projects', 'project-onboarding', 'project-maintenance', 'project-modal']
     .map(name => fs.readFileSync(path.join(__dirname, '../src/admin', name + '.js'), 'utf8')).join('\n');
 function app(context = {}) {
     return vm.runInNewContext(source + '\n;if (typeof fixtureProject !== "undefined") currentProjectData = fixtureProject; ({ changeRoadmapPhase, phaseReviewFingerprint, projectFollowUp, renderRoadmap, saveProject, finalApproveProject })',
