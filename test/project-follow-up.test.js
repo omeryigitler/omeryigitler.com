@@ -28,10 +28,12 @@ test('renewals count each project once, skip unused services and respect local c
     assert.ok(summary({ domain }).lines.includes('Domain renewal · in 30d'));
     assert.ok(summary({ domain, github: { renewal: '2026-03-19' } }).lines.includes('GitHub renewal · 1d past (+1)'));
     assert.ok(summary({ vercel: { renewal: '2026-03-20' } }).lines.includes('Vercel renewal · today'));
-    assert.equal(summary({
+    const distant = summary({
         domain: { renewal: '2026-04-20' }, github: { renewal: '2026-02-31' },
         netlify: { owner: 'not-applicable', renewal: '2026-03-20' }
-    }).queues.length, 1);
+    });
+    assert.ok(!distant.queues.includes('renewal'));
+    assert.ok(distant.queues.includes('ownership'));
 });
 
 test('handover starts on approval, archive, deployment or recorded work and clears after all four tasks', () => {

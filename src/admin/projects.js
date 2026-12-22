@@ -4,7 +4,7 @@
 
         const projectQueues = {
             all: 'All', waiting: 'Awaiting brief', received: 'Received', expired: 'Expired',
-            balance: 'Outstanding', unsigned: 'Unsigned', renewal: 'Renewals', handover: 'Handover due',
+            balance: 'Outstanding', unsigned: 'Unsigned', renewal: 'Renewals', ownership: 'Ownership unclear', handover: 'Handover due',
             approval: 'Awaiting approval', revisions: 'Open revisions'
         };
 
@@ -42,22 +42,31 @@
                 lines.push(balanceLabel + deadline);
             }
             const renewals = [];
+            const responsibilities = [];
+            const serviceDelivery = [];
             for (const provider of studioProviders) {
-                const account = data.studio?.accounts?.[provider.toLowerCase()];
-                const date = account?.renewal;
-                if (account?.owner === 'not-applicable' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
-                const time = Date.parse(date);
-                if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== date) continue;
-                const days = (time - today) / 86400000;
-                if (days <= 30) renewals.push({ provider, days });
+                const account = data.studio?.accounts?.[provider.toLowerCase()] || {};
+                const followUp = studioAccountFollowUp(account, now);
+                if (followUp.days !== null && followUp.days <= 30)
+                    renewals.push({ provider, days: followUp.days });
+                if (followUp.responsibility.length) responsibilities.push({ provider, fields: followUp.responsibility });
+                if (followUp.deliveryPending) serviceDelivery.push(provider);
             }
             if (renewals.length) {
                 queues.push('renewal');
                 renewals.sort((a, b) => a.days - b.days);
                 const { provider, days } = renewals[0];
-                const when = days < 0 ? -days + 'd past' : days === 0 ? 'today' : 'in ' + days + 'd';
-                lines.push(provider + ' renewal · ' + when + (renewals.length > 1 ? ' (+' + (renewals.length - 1) + ')' : ''));
+                lines.push(provider + ' renewal · ' + studioRenewalLabel(days) + (renewals.length > 1 ? ' (+' + (renewals.length - 1) + ')' : ''));
             }
+            if (responsibilities.length) {
+                queues.push('ownership');
+                const { provider, fields } = responsibilities[0];
+                lines.push('Responsibility unclear · ' + provider + ': ' + fields.join(', ') +
+                    (responsibilities.length > 1 ? ' (+' + (responsibilities.length - 1) + ')' : ''));
+            }
+
+            if (serviceDelivery.length)
+                lines.push('Service handover pending · ' + serviceDelivery.join(', '));
 
             const review = projectReviewQueues(data.roadmap);
             for (const [key, label] of [['approval', 'Awaiting approval'], ['revisions', 'Open revisions']]) {
@@ -81,7 +90,7 @@
                 const labels = { access: 'Access', billing: 'Billing', delivery: 'Files', signoff: 'Sign-off' };
                 lines.push('Handover · ' + remaining.length + ' left · ' + labels[remaining[0]]);
             }
-            return { queues, lines };
+            return { queues, lines, renewals, serviceDelivery };
         }
 
         // Read-only priority derived from the same follow-up queues as the filters.
@@ -95,6 +104,10 @@
             const paymentReason = lines.find(line => line.startsWith('Balance ')) || 'Outstanding balance';
             if (balance && Number.isFinite(due) && due <= today)
                 return action(due < today ? 'Review overdue payment' : 'Review payment due today', paymentReason, 'financials');
+            const renewalReason = lines.find(line => line.includes(' renewal · ')) || 'Review service renewal';
+            const firstRenewal = followUp.renewals?.[0];
+            if (queues.includes('renewal') && firstRenewal && firstRenewal.days <= 0)
+                return action(firstRenewal.days < 0 ? 'Review overdue service renewal' : 'Review service renewal due today', renewalReason, 'studio');
             if (queues.includes('revisions'))
                 return action('Resolve open revisions', lines.find(line => line.startsWith('Open revisions')), 'roadmap');
             if (queues.includes('approval'))
@@ -103,6 +116,12 @@
                 return action('Complete handover checklist', lines.find(line => line.startsWith('Handover')), 'studio');
             if (balance && Number.isFinite(due) && due <= today + 7 * 86400000)
                 return action('Review upcoming payment', paymentReason, 'financials');
+            if (queues.includes('renewal'))
+                return action('Review upcoming service renewal', renewalReason, 'studio');
+            if (queues.includes('ownership'))
+                return action('Clarify service responsibilities', lines.find(line => line.startsWith('Responsibility unclear')), 'studio');
+            if (followUp.serviceDelivery?.length)
+                return action('Review service handover', lines.find(line => line.startsWith('Service handover pending')), 'studio');
             return null;
         }
 

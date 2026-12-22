@@ -1,10 +1,67 @@
         // --- ADVANCED PROJECT MODAL LOGIC ---
         let currentProjectData = null; // Store for PDF generation
         let currentTab = 'overview';
+        let projectSaveBusy = false;
 
 
-        // Project infrastructure metadata only. Never collect provider credentials.
-        const studioProviders = ['Domain', 'GitHub', 'Vercel', 'Netlify', 'Cloudflare', 'Database', 'Email', 'Analytics'];
+        // Infrastructure is project-scoped metadata, not a credential vault or billing ledger.
+        const studioProviders = ['Domain', 'GitHub', 'Vercel', 'Netlify', 'Cloudflare', 'Database', 'Email', 'Analytics', 'Other'];
+        const studioParties = [['', 'Not recorded'], ['client', 'Client'], ['studio', 'Studio'],
+            ['shared', 'Shared management'], ['third-party', 'Third party'], ['unknown', 'Unknown']];
+        const studioDeliveryStatuses = [['', 'Not recorded'], ['pending', 'Pending'], ['ready', 'Ready for handover'],
+            ['handed-over', 'Handed over'], ['not-applicable', 'Not applicable']];
+        const studioCurrencies = ['', 'EUR', 'TRY', 'USD', 'GBP'];
+
+        function studioCalendarDay(date) {
+            if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+            const time = Date.parse(date);
+            return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === date ? time : null;
+        }
+
+        function studioAccountConfigured(record = {}) {
+            return !!(record.owner || record.reference || record.managementOwner || record.renewalOwner ||
+                studioCalendarDay(record.renewal) !== null || record.renewalFeeMinor != null ||
+                record.renewalCurrency || record.deliveryStatus);
+        }
+
+        function studioAccountFollowUp(record = {}, now = new Date()) {
+            if (!studioAccountConfigured(record) || record.owner === 'not-applicable')
+                return { responsibility: [], days: null, deliveryPending: false };
+            const responsibility = [];
+            const assigned = value => ['client', 'studio', 'shared', 'third-party'].includes(value);
+            if (!assigned(record.owner)) responsibility.push('ownership');
+            if (!assigned(record.managementOwner)) responsibility.push('management');
+            if (!assigned(record.renewalOwner) &&
+                !(record.renewalOwner === 'not-applicable' && !record.renewal && record.renewalFeeMinor == null))
+                responsibility.push('renewal responsibility');
+            const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+            const date = studioCalendarDay(record.renewal);
+            return { responsibility, days: date === null ? null : (date - today) / 86400000,
+                deliveryPending: ['pending', 'ready'].includes(record.deliveryStatus) };
+        }
+
+        function studioRenewalLabel(days) {
+            return days < 0 ? -days + 'd past' : days === 0 ? 'today' : 'in ' + days + 'd';
+        }
+
+        function studioFeeMinor(value) {
+            if (value === '') return null;
+            if (!/^\d{1,9}(?:[.,]\d{1,2})?$/.test(value))
+                throw new Error('Enter a non-negative renewal fee with up to two decimals.');
+            const [whole, fraction = ''] = value.split(/[.,]/);
+            return Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
+        }
+
+        function studioPublicReference(value) {
+            // Accept public names, slugs and clean provider URLs. Do not copy
+            // login details, email addresses, signed URLs or common token formats.
+            return value.length <= 200 && (!value.includes(':') || /^https?:\/\//i.test(value)) &&
+                !/[@?&#=\\]/.test(value) && !/[\x00-\x1f\x7f]/.test(value) &&
+                !/(?:password|passphrase|api[ _-]?key|secret|recovery[ _-]?code|bearer)\s*[:=]/i.test(value) &&
+                !/(?:gh[pousr]_|github_pat_|sk_(?:live|test)_|sk-|AIza|eyJ)[A-Za-z0-9_-]{12,}/.test(value) &&
+                !/^[A-Za-z0-9_+=-]{32,}$/.test(value);
+        }
+
         function renderStudioAccounts(accounts = {}) {
             const brief = document.getElementById('studio-brief');
             if (!brief) return;
@@ -12,7 +69,7 @@
             if (!panel) {
                 panel = document.createElement('section');
                 panel.id = 'studio-accounts';
-                panel.className = 'space-y-4';
+                panel.className = 'space-y-3';
                 brief.parentElement.after(panel);
             }
             panel.replaceChildren();
@@ -21,44 +78,88 @@
             title.textContent = 'Infrastructure & ownership';
             const hint = document.createElement('p');
             hint.className = 'text-xs text-gray-400';
-            hint.textContent = 'Record ownership and renewal dates only. Never enter passwords, API keys or recovery codes. Save the project to keep changes.';
+            hint.textContent = 'Record service responsibilities and renewal costs. Use public project names or IDs only; never enter credentials or private account details. Costs do not affect the project balance. Save Changes to keep edits.';
             panel.append(title, hint);
             for (const provider of studioProviders) {
                 const key = provider.toLowerCase();
                 const record = accounts[key] || {};
+                const section = document.createElement('details');
+                section.className = 'border border-white/10 rounded-xl p-3 space-y-3';
+                const summary = document.createElement('summary');
+                summary.className = 'cursor-pointer text-sm font-bold text-gray-200 break-words';
+                const notice = document.createElement('p');
+                notice.className = 'text-xs text-yellow-400 break-words';
+                notice.setAttribute('role', 'status');
                 const row = document.createElement('div');
-                row.className = 'grid grid-cols-1 sm:grid-cols-3 gap-3 border border-white/10 rounded-xl p-3';
-                const field = (caption, control) => {
+                row.className = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3';
+                const field = (caption, control, name) => {
                     const label = document.createElement('label');
-                    label.className = 'flex flex-col gap-2 text-xs text-gray-400';
+                    label.className = 'flex flex-col gap-2 min-w-0 text-xs text-gray-400';
                     label.textContent = caption;
+                    control.id = 'studio-' + name + '-' + key;
                     control.className = 'w-full min-w-0 bg-black/30 border border-white/10 rounded-lg p-2 text-sm text-gray-200';
+                    control.autocomplete = 'off';
                     label.append(control);
                     row.append(label);
+                    return control;
                 };
-                const owner = document.createElement('select');
-                owner.id = 'studio-owner-' + key;
-                for (const [value, label] of [['', 'Not recorded'], ['client', 'Client'], ['studio', 'Studio'], ['third-party', 'Third party'], ['not-applicable', 'Not applicable']]) {
-                    const option = document.createElement('option');
-                    option.value = value;
-                    option.textContent = label;
-                    owner.append(option);
-                }
-                owner.value = record.owner || '';
-                field(provider + ' owner', owner);
+                const select = (caption, name, options, value) => {
+                    const control = document.createElement('select');
+                    // Keep unexpected historical selections rather than silently erase them.
+                    if (value && !options.some(([choice]) => choice === value))
+                        options = [...options, [value, 'Legacy: ' + value]];
+                    for (const [choice, label] of options) {
+                        const option = document.createElement('option');
+                        option.value = choice;
+                        option.textContent = label;
+                        control.append(option);
+                    }
+                    control.value = value || '';
+                    return field(caption, control, name);
+                };
+                const owner = select('Account owner', 'owner', [...studioParties, ['not-applicable', 'Not applicable']], record.owner);
                 const reference = document.createElement('input');
-                reference.id = 'studio-reference-' + key;
                 reference.type = 'text';
                 reference.maxLength = 200;
-                reference.placeholder = 'Project or account name';
+                reference.placeholder = 'Public project name / ID';
                 reference.value = record.reference || '';
-                field(provider + ' reference', reference);
+                field('Service / account reference', reference, 'reference');
+                const management = select('Management responsibility', 'management', studioParties, record.managementOwner);
+                const renewer = select('Renewal responsibility', 'renewer', [...studioParties, ['not-applicable', 'No renewal required']], record.renewalOwner);
                 const renewal = document.createElement('input');
-                renewal.id = 'studio-renewal-' + key;
                 renewal.type = 'date';
                 renewal.value = record.renewal || '';
-                field(provider + ' renewal', renewal);
-                panel.append(row);
+                field('Renewal date', renewal, 'renewal');
+                const fee = document.createElement('input');
+                fee.type = 'text';
+                fee.inputMode = 'decimal';
+                fee.maxLength = 12;
+                fee.placeholder = 'Not recorded';
+                fee.value = Number.isSafeInteger(record.renewalFeeMinor) ? (record.renewalFeeMinor / 100).toFixed(2) : '';
+                field('Renewal fee', fee, 'fee');
+                const currency = select('Fee currency', 'currency', studioCurrencies.map(value => [value, value || 'Not recorded']), record.renewalCurrency);
+                const delivery = select('Service handover', 'delivery', studioDeliveryStatuses, record.deliveryStatus);
+                const updateNotice = () => {
+                    const draft = { owner: owner.value, reference: reference.value.trim(), managementOwner: management.value,
+                        renewalOwner: renewer.value, renewal: renewal.value, renewalFeeMinor: fee.value ? 0 : null,
+                        renewalCurrency: currency.value, deliveryStatus: delivery.value };
+                    const followUp = studioAccountFollowUp(draft);
+                    const warnings = [];
+                    if (followUp.responsibility.length) warnings.push('Clarify ' + followUp.responsibility.join(', '));
+                    if (followUp.days !== null && followUp.days <= 30)
+                        warnings.push('Renewal ' + studioRenewalLabel(followUp.days));
+                    if (followUp.deliveryPending) warnings.push('Service handover pending');
+                    summary.textContent = provider + ' · ' + (draft.owner === 'not-applicable' ? 'Not applicable' :
+                        !studioAccountConfigured(draft) ? 'Not recorded' : warnings.length ? warnings.join(' · ') :
+                            (studioParties.find(([value]) => value === draft.owner)?.[1] || 'Recorded'));
+                    notice.textContent = warnings.join(' · ');
+                    notice.hidden = !warnings.length;
+                };
+                row.addEventListener('input', updateNotice);
+                row.addEventListener('change', updateNotice);
+                updateNotice();
+                section.append(summary, notice, row);
+                panel.append(section);
             }
         }
 
@@ -66,14 +167,34 @@
             const accounts = { ...previous };
             for (const provider of studioProviders) {
                 const key = provider.toLowerCase();
-                const owner = document.getElementById('studio-owner-' + key);
+                const control = name => document.getElementById('studio-' + name + '-' + key);
+                const owner = control('owner');
                 if (!owner) continue;
-                accounts[key] = {
-                    ...(previous[key] || {}),
-                    owner: owner.value,
-                    reference: document.getElementById('studio-reference-' + key).value.trim().slice(0, 200),
-                    renewal: document.getElementById('studio-renewal-' + key).value
+                const old = previous[key] || {};
+                const reference = control('reference').value.trim();
+                const renewal = control('renewal').value || (studioCalendarDay(old.renewal) === null ? old.renewal || '' : '');
+                const fee = control('fee').value.trim();
+                const currency = control('currency').value;
+                const invalid = (name, message) => {
+                    const field = control(name);
+                    const error = new Error(provider + ': ' + message);
+                    error.studioField = field;
+                    throw error;
                 };
+                if (reference !== (old.reference || '') && !studioPublicReference(reference))
+                    invalid('reference', 'Use a public service name, ID or clean URL, not credentials or private details.');
+                if (renewal && renewal !== old.renewal && studioCalendarDay(renewal) === null)
+                    invalid('renewal', 'Enter a valid calendar date.');
+                let renewalFeeMinor;
+                try { renewalFeeMinor = studioFeeMinor(fee); }
+                catch (error) { invalid('fee', error.message); }
+                if (renewalFeeMinor !== null && !currency)
+                    invalid('currency', 'Choose the renewal fee currency.');
+                const record = { ...old, owner: owner.value, reference, renewal,
+                    managementOwner: control('management').value, renewalOwner: control('renewer').value,
+                    renewalFeeMinor, renewalCurrency: currency, deliveryStatus: control('delivery').value };
+                // Do not materialize unused provider records or drop historical fields.
+                if (Object.hasOwn(previous, key) || studioAccountConfigured(record)) accounts[key] = record;
             }
             return accounts;
         }
@@ -538,8 +659,10 @@
             }
 
             const { settlement, onboarding, roadmap, ...pdfProject } = currentProjectData;
+            const { accounts: privateInfrastructure, ...pdfStudio } = pdfProject.studio || {};
             const request = {
                 ...pdfProject,
+                studio: pdfStudio,
                 customerName: currentProjectData.clientName,
                 customerEmail: currentProjectData.clientEmail
             };
@@ -577,11 +700,23 @@
         }
 
         async function saveProject() {
-            if (phaseSaveBusy || !currentProjectData) return;
+            if (phaseSaveBusy || projectSaveBusy || !currentProjectData) return;
             const payment = document.getElementById('project-settlement');
             if (payment?.dataset.busy === 'true' || payment?.dataset.dirty === 'true') {
                 switchProjectTab('financials');
                 payment.querySelector('button').focus();
+                return;
+            }
+            let accounts;
+            try {
+                accounts = readStudioAccounts(currentProjectData.studio?.accounts || {});
+            } catch (error) {
+                if (!error.studioField) throw error;
+                switchProjectTab('studio');
+                const details = error.studioField.closest('details');
+                if (details) details.open = true;
+                error.studioField.focus();
+                systemAlert('CHECK INFRASTRUCTURE', error.message, 'alert-triangle');
                 return;
             }
             // Spread the loaded studio first so legacy fields (goals, audience,
@@ -590,7 +725,7 @@
             const studio = {
                 ...((currentProjectData && currentProjectData.studio) || {}),
                 handover: readHandover(currentProjectData?.studio?.handover),
-                accounts: readStudioAccounts(currentProjectData?.studio?.accounts || {}),
+                accounts,
                 brief: document.getElementById('studio-brief')?.value || '',
                 references: document.getElementById('studio-references')?.value || '',
                 sitemap: document.getElementById('studio-sitemap')?.value || '',
@@ -621,14 +756,23 @@
                 timestamp: firebase.firestore.FieldValue.serverTimestamp()
             };
             const targetId = editingProjectId || pricingContextProjectId;
-            if (targetId && data.status === 'completed') {
-                if (!await saveCompletedProject(targetId, data)) return;
-            } else if (targetId) {
-                await db.collection('projects').doc(targetId).update(data);
-            } else {
-                await saveProjectToFirestore(data);
+            const version = projectModalVersion;
+            projectSaveBusy = true;
+            try {
+                if (targetId && data.status === 'completed') {
+                    if (!await saveCompletedProject(targetId, data)) return;
+                } else if (targetId) {
+                    await db.collection('projects').doc(targetId).update(data);
+                } else {
+                    if (!await saveProjectToFirestore(data)) throw new Error('Project save failed.');
+                }
+                if (version === projectModalVersion) closeProjectModal();
+            } catch {
+                if (version === projectModalVersion)
+                    systemAlert('SAVE NOT CONFIRMED', 'Reopen this project to check its saved state before retrying.', 'alert-triangle');
+            } finally {
+                projectSaveBusy = false;
             }
-            closeProjectModal();
         }
 
         async function deleteProject() {
