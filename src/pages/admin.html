@@ -425,26 +425,51 @@
                 </div>
 
                 <details id="project-daily-work" class="mb-5 min-w-0 rounded-2xl border border-white/10 bg-white/5 p-4 space-y-3">
-                    <summary data-daily-summary class="cursor-pointer text-sm font-bold text-taurusGold break-words">Daily work</summary>
-                    <p class="text-xs text-gray-400">Read-only work queue across all accessible projects, including archived projects. Upcoming includes future dates; tasks outside the priority windows appear last. Project card filters do not change this queue.</p>
-                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-                        <label class="min-w-0 text-xs text-gray-400">Due date
-                            <select data-daily-date class="block w-full min-w-0 mt-1 p-2 rounded-lg bg-black/30 border border-white/10 text-sm text-gray-200">
+                    <summary data-daily-summary class="cursor-pointer text-sm font-bold text-taurusGold break-words">Daily work &amp; calendar</summary>
+                    <div class="flex flex-wrap gap-2 justify-between items-center">
+                        <div data-agency-filters="work-view" role="group" aria-label="Work view">
+                            <button type="button" data-work-view="list" aria-pressed="true">List</button>
+                            <button type="button" data-work-view="week" aria-pressed="false">Week</button>
+                            <button type="button" data-work-view="month" aria-pressed="false">Month</button>
+                        </div>
+                        <p class="text-xs text-gray-400">Read-only · Project card filters apply separately.</p>
+                    </div>
+                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-2">
+                        <label data-list-filter class="min-w-0 text-xs text-gray-400">Due date
+                            <select data-daily-date aria-label="Due date" class="block w-full min-w-0 mt-1 p-2 rounded-lg bg-black/30 border border-white/10 text-sm text-gray-200">
                                 <option value="all">All dates</option><option value="today">Today</option><option value="overdue">Overdue</option><option value="upcoming">Upcoming</option><option value="undated">No due date</option>
                             </select>
                         </label>
+                        <label data-calendar-filter hidden class="min-w-0 text-xs text-gray-400">Jump to date
+                            <input type="date" data-calendar-jump min="0001-01-01" max="9999-12-31" class="block w-full min-w-0 mt-1 p-2 rounded-lg bg-black/30 border border-white/10 text-sm text-gray-200">
+                        </label>
                         <label class="min-w-0 text-xs text-gray-400">Work type
-                            <select data-daily-type class="block w-full min-w-0 mt-1 p-2 rounded-lg bg-black/30 border border-white/10 text-sm text-gray-200">
-                                <option value="all">All types</option><option value="payment">Payment</option><option value="approval">Approval</option><option value="revision">Revision</option><option value="handover">Handover</option><option value="renewal">Service renewal</option><option value="ownership">Service responsibility</option><option value="maintenance">Maintenance</option><option value="support">Support</option>
+                            <select data-daily-type aria-label="Work type" class="block w-full min-w-0 mt-1 p-2 rounded-lg bg-black/30 border border-white/10 text-sm text-gray-200">
+                                <option value="all">All types</option><option value="payment">Payment</option><option value="delivery">Project delivery</option><option value="approval">Approval</option><option value="revision">Revision</option><option value="handover">Handover</option><option value="renewal">Service renewal</option><option value="ownership">Service responsibility</option><option value="maintenance">Maintenance</option><option value="support">Support</option>
                             </select>
                         </label>
                         <label class="min-w-0 text-xs text-gray-400">Responsibility
-                            <select data-daily-responsible class="block w-full min-w-0 mt-1 p-2 rounded-lg bg-black/30 border border-white/10 text-sm text-gray-200"><option value="all">All responsibilities</option></select>
+                            <select data-daily-responsible aria-label="Responsibility" class="block w-full min-w-0 mt-1 p-2 rounded-lg bg-black/30 border border-white/10 text-sm text-gray-200"><option value="all">All responsibilities</option></select>
                         </label>
                         <label class="min-w-0 text-xs text-gray-400">Project scope
-                            <select data-daily-scope class="block w-full min-w-0 mt-1 p-2 rounded-lg bg-black/30 border border-white/10 text-sm text-gray-200"><option value="all">All projects</option><option value="open">Non-archived</option><option value="archived">Archived only</option></select>
+                            <select data-daily-scope aria-label="Project scope" class="block w-full min-w-0 mt-1 p-2 rounded-lg bg-black/30 border border-white/10 text-sm text-gray-200"><option value="all">All projects</option><option value="open">Non-archived</option><option value="archived">Archived only</option></select>
                         </label>
                     </div>
+                    <section data-work-calendar hidden aria-label="Deadlines">
+                        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                            <h3 data-calendar-range aria-live="polite" class="text-sm font-bold text-white"></h3>
+                            <div data-calendar-navigation class="flex items-center gap-1">
+                                <button type="button" data-calendar-action="previous" aria-label="Previous period">‹</button>
+                                <button type="button" data-calendar-action="today">Today</button>
+                                <button type="button" data-calendar-action="next" aria-label="Next period">›</button>
+                            </div>
+                        </div>
+                        <div data-calendar-grid></div>
+                        <div class="mt-2 flex flex-wrap gap-3 justify-between items-center text-xs">
+                            <button type="button" data-calendar-action="period" hidden class="text-taurusGold"></button>
+                            <button type="button" data-calendar-action="undated" class="text-gray-300 underline"></button>
+                        </div>
+                    </section>
                     <p data-daily-count role="status" class="text-xs text-gray-400">Loading tasks…</p>
                     <div data-daily-list class="space-y-2 max-h-[60vh] overflow-y-auto"></div>
                 </details>

@@ -14,7 +14,7 @@ const css = ['styles', 'admin', 'start-agency-embed', 'workspace-controls']
 const html = read('src/pages/admin.html').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
     .replace(/<link\b[^>]*>/gi, '').replace(/<img\b[^>]*>/gi, '')
     .replace('</head>', '<style>' + css + '</style></head>');
-const source = ['search', 'collection-ui', 'workflow', 'project-roadmap', 'projects', 'project-onboarding',
+const source = ['search', 'collection-ui', 'workflow', 'project-roadmap', 'project-calendar', 'projects', 'project-onboarding',
     'project-settlement', 'project-maintenance', 'project-support', 'project-modal']
     .map(name => read('src/admin/' + name + '.js')).join('\n');
 const moneyFunction = read('src/admin/state-and-pricing.js').split('        function formatAdminMoney(')[1].split('        function calculateBreakdownFromRequest(')[0];
@@ -34,7 +34,7 @@ const ticketInput = { status: 'open', title: 'Alpha issue', priority: 'urgent', 
     assignee: 'Synthetic QA', followUpOn: calendar(-1), description: '', nextAction: 'Investigate', resolutionNote: '' };
 const at = new Date().toISOString();
 const records = {
-    alpha: { name: 'Alpha fixture', status: 'active', currency: 'EUR', settlement: { currency:'EUR', total:10000, received:0, deposit:0, signedOn:'', dueOn:calendar(-1) },
+    alpha: { name: 'Alpha fixture', status: 'active', dueDate: calendar(0), currency: 'EUR', settlement: { currency:'EUR', total:10000, received:0, deposit:0, signedOn:'', dueOn:calendar(-1) },
         roadmap: { p_design: { review: { status:'pending' } } },
         studio: { handover: allDone, accounts: { domain: { ...account, renewal: calendar(0) } },
             maintenance: { state:'recorded', startsOn:calendar(-40), endsOn:calendar(2), responsibleParty:'studio', currency:'EUR', feeMinor:1000 } },
@@ -44,14 +44,14 @@ const records = {
             maintenance: { supportStatus:'waiting-client', supportDueOn:calendar(-2) } },
         supportRequests: changeSupportRequests({}, 'same', 0, {...ticketInput,title:'Beta issue', priority:'normal', followUpOn:calendar(1)}, at).records }
 };
-let reads=0, writes=0, subscriptions=0, deny=false, listener=null;
+let reads=0, writes=0, subscriptions=0, deny=false, listener=null, stopWithError=null;
 const snapshot = id => ({ id, exists: Object.hasOwn(records,id), data: () => structuredClone(records[id]) });
 const emit = () => listener?.(Object.keys(records).map(snapshot));
 const apply = (id, patch) => { if (deny || !Object.hasOwn(records,id)) throw Error('permission-denied');
     records[id] = {...records[id], ...structuredClone(patch)}; writes++; emit(); };
 const db = {
     collection(name) { if (name !== 'projects') throw Error('Unexpected collection: '+name);
-        return { onSnapshot(fn) { subscriptions++; listener=fn; queueMicrotask(emit); return () => {listener=null;}; },
+        return { onSnapshot(fn, onError) { subscriptions++; listener=fn; stopWithError=onError; queueMicrotask(emit); return () => {listener=null;}; },
             doc(id) { return { id, get: async () => {reads++; return snapshot(id);}, update: async patch => apply(id,patch) }; } };
     },
     async runTransaction(fn) { const result = await fn({get: async ref => snapshot(ref.id), update: (ref,patch) => apply(ref.id,patch)}); return result; }
@@ -83,6 +83,7 @@ async function run() {
             await page.setRequestInterception(true);
             page.on('request', request => request.url() === url ? request.continue() : request.abort());
             await page.goto(url);
+            await page.addScriptTag({ content: read('public/assets/js/workspace-controls.js') });
             // Classic script function declarations are hoisted; fixture is
             // appended so actual handlers are present before the listener starts.
             await page.addScriptTag({ content: source + '\n' + fixture });
@@ -108,6 +109,96 @@ async function run() {
             assert.ok(initial.some(item => item.id === 'beta' && item.text.includes('Archived')));
             assert.equal(await page.evaluate(() => writes),0);
             assert.equal(await page.evaluate(() => subscriptions),1);
+            // Calendar operates on the same snapshot. Exercise the visible
+            // workspace comboboxes as well as native dates and task buttons.
+            const show = mode => page.click('[data-work-view="' + mode + '"]');
+            const move = name => page.click('[data-calendar-action="' + name + '"]');
+            const jump = value => page.$eval('[data-calendar-jump]', (input, value) => {
+                input.value = value;
+                input.dispatchEvent(new Event('change', { bubbles: true }));
+            }, value);
+            const filter = async (name, value) => {
+                const selector = '[data-daily-' + name + ']';
+                const index = await page.$eval(selector, (el, value) => Array.from(el.options).findIndex(opt => opt.value === value), value);
+                assert.ok(index >= 0);
+                await page.click(selector + ' + [role="combobox"]');
+                await page.click(selector + ' ~ [role="listbox"] button:nth-child(' + (index + 1) + ')');
+                assert.equal(await readValue(selector), value);
+            };
+            const today = await page.evaluate(() => calendar(0));
+            const chosen = '[data-calendar-day="' + today + '"]';
+            const checkGrid = async (min, max) => {
+                const layout = await page.evaluate(() => {
+                    const panel = document.getElementById('project-daily-work');
+                    const grid = panel.querySelector('[data-calendar-grid]');
+                    const cells = [...grid.querySelectorAll('button')];
+                    return { length: cells.length, overflow: panel.scrollWidth - panel.clientWidth,
+                        gridOverflow: grid.scrollWidth - grid.clientWidth,
+                        inside: cells.every(cell => {
+                            const rect = cell.getBoundingClientRect();
+                            return rect.left >= 0 && rect.right <= innerWidth && rect.width >= 32 && rect.height >= 40;
+                        }) };
+                });
+                assert.ok(layout.length >= min && layout.length <= max && layout.inside &&
+                    layout.overflow <= 1 && layout.gridOverflow <= 1, JSON.stringify(layout));
+            };
+            await show('week');
+            await checkGrid(7, 7);
+            assert.equal(await page.$eval(chosen, node => node.getAttribute('aria-current')), 'date');
+            assert.equal(await page.$eval(chosen + ' strong', node => node.textContent), '2');
+            await move('next');
+            assert.equal(await page.$(chosen), null);
+            await move('previous');
+            await page.click(chosen);
+            assert.deepEqual((await list()).map(item => item.tab), ['studio', 'roadmap']);
+            await clickTask('alpha', 'Domain renewal');
+            await wait(() => document.getElementById('studio-renewal-domain')?.closest('details').open);
+            assert.equal(await page.evaluate(() => editingProjectId), 'alpha');
+            await close();
+            await clickTask('alpha', 'Review project delivery');
+            await wait(() => document.activeElement?.id === 'p_deploy-title');
+            assert.equal(await page.evaluate(() => currentTab), 'roadmap');
+            await close();
+            await show('month');
+            await checkGrid(28, 31);
+            await jump('2028-02-29');
+            await checkGrid(29, 29);
+            assert.equal(await count(), 0);
+            assert.match(await page.$eval('[data-daily-list]', el => el.innerText), /No deadlines/);
+            await move('next');
+            assert.equal(await readValue('[data-calendar-jump]'), '2028-03-01');
+            await move('today');
+            assert.equal(await count(), 2);
+            await move('period');
+            await filter('type', 'support');
+            await filter('scope', 'archived');
+            await filter('responsible', 'assignee:Synthetic QA');
+            await jump(await page.evaluate(() => calendar(1)));
+            assert.equal(await count(), 1);
+            await page.evaluate(() => emit());
+            assert.equal(await count(), 1);
+            assert.equal((await list())[0].id, 'beta');
+            await clickTask('beta', 'Beta issue');
+            await wait(() => document.getElementById('support-field-title')?.value === 'Beta issue');
+            await close();
+            await filter('responsible', 'all');
+            await filter('scope', 'all');
+            await filter('type', 'all');
+            await jump(await page.evaluate(() => calendar(-1)));
+            await clickTask('alpha', 'Review overdue payment');
+            await wait(() => currentTab === 'financials' && !!document.getElementById('project-settlement'));
+            await close();
+            await jump(await page.evaluate(() => calendar(2)));
+            await clickTask('alpha', 'Maintenance ends');
+            await wait(() => document.getElementById('studio-maintenance')?.open);
+            await close();
+            await move('undated');
+            assert.equal(await readValue('[data-daily-date]'), 'undated');
+            assert.equal(await count(), 1);
+            await filter('date', 'all');
+            assert.equal(await page.evaluate(() => writes), 0);
+            assert.equal(await page.evaluate(() => subscriptions), 1);
+            console.log(width + 'px: week/month, real controls, date navigation, scoped links, layout and read-only queue passed');
             // Card filtering/search does not hide work across accessible projects.
             await page.evaluate(() => handleGlobalSearch('Alpha'));
             assert.equal(await count(),initial.length);
@@ -182,6 +273,12 @@ async function run() {
                 return {width:innerWidth, left:rect.left, right:rect.right, overflow:panel.scrollWidth-panel.clientWidth};
             });
             assert.ok(layout.left >= -1 && layout.right <= width+1 && layout.overflow <= 1, JSON.stringify(layout));
+            await show('month');
+            await page.evaluate(() => stopWithError());
+            assert.equal(await count(), 0);
+            assert.equal(await page.$$eval('[data-calendar-day]', nodes => nodes.length), 0);
+            assert.doesNotMatch(await page.$eval('#project-daily-work', node => node.textContent), /fixture|Synthetic QA/);
+            assert.match(await page.$eval('[data-daily-count]', node => node.textContent), /unavailable/);
             assert.deepEqual(errors,[]);
             assert.equal(await page.evaluate(() => subscriptions),1);
             console.log(width+'px: queue order, filters, exact links, fixture isolation, renewal/maintenance persistence, multi-ticket resolve/reopen, validation and denied write passed');

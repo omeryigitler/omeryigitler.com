@@ -12,7 +12,17 @@
             'support-open': 'Support open', 'support-overdue': 'Support overdue'
         };
 
-        // Renewal inputs are calendar dates. Compare using local days, even across DST.
+        function studioCalendarDay(date) {
+            if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+            const time = Date.parse(date);
+            return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === date ? time : null;
+        }
+
+        function projectDeliveryOn(data) {
+            return [data.dueDate, data.deliveryDate].find(date => studioCalendarDay(date) !== null) || '';
+        }
+
+        // Compare deadline inputs using local days, even across DST.
         function projectFollowUp(data, now) {
             const queues = ['all'];
             const lines = [];
@@ -40,7 +50,7 @@
                 }
                 if (balance > 0) queues.push('balance');
                 if (depositLeft > 0) lines.push(depositLabel);
-                const due = Date.parse(payment.dueOn);
+                const due = studioCalendarDay(payment.dueOn);
                 const deadline = !balance || !Number.isFinite(due) ? '' :
                     due < today ? ' · overdue' : due === today ? ' · due today' : ' · due ' + payment.dueOn;
                 lines.push(balanceLabel + deadline);
@@ -119,7 +129,7 @@
                 { ...action(rank, label, topSupport.reason, 'studio', 'support'), requestId: topSupport.id };
             const payment = data.settlement;
             const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
-            const due = Date.parse(payment?.dueOn);
+            const due = studioCalendarDay(payment?.dueOn);
             const balance = queues.includes('balance');
             const paymentReason = lines.find(line => line.startsWith('Balance ')) || 'Outstanding balance';
             if (balance && Number.isFinite(due) && due <= today)
@@ -165,11 +175,15 @@
                 await openProjectModal(card.dataset.id, null, 'studio', 'support', card.dataset.nextRequest);
             else if (card.dataset.nextSection === 'maintenance')
                 await openProjectModal(card.dataset.id, null, 'studio', 'maintenance');
+            else if (card.dataset.nextSection === 'delivery')
+                await openProjectModal(card.dataset.id, null, 'roadmap', 'delivery');
+            else if (card.dataset.nextService)
+                await openProjectModal(card.dataset.id, null, 'studio', 'service', card.dataset.nextService);
             else await openProjectModal(card.dataset.id, null, card.dataset.nextTab);
         }
 
         const dailyWorkTypes = {
-            payment: 'Payment', approval: 'Approval', revision: 'Revision', handover: 'Handover',
+            payment: 'Payment', delivery: 'Project delivery', approval: 'Approval', revision: 'Revision', handover: 'Handover',
             renewal: 'Service renewal', ownership: 'Service responsibility', maintenance: 'Maintenance', support: 'Support'
         };
         const dailyWorkDates = { all: 'All dates', today: 'Today', overdue: 'Overdue', upcoming: 'Upcoming', undated: 'No due date' };
@@ -188,13 +202,20 @@
                 const days = day === null ? null : (day - today) / 86400000;
                 const action = rankedProjectAction(data, now, { queues: [], lines: [reason], ...narrow }) || fallback;
                 if (!action) return;
-                work.push({ id: JSON.stringify([projectId, type, key]), projectId, title, status, type,
+                const service = type === 'renewal' || type === 'ownership' ? key :
+                    type === 'handover' && key.startsWith('service:') ? key.slice(8) : '';
+                work.push({ id: JSON.stringify([projectId, type, key]), projectId, title, status, type, service,
                     date: day === null ? '' : date, days, responsible: party(responsible),
                     assignee: typeof assignee === 'string' ? assignee.trim() : '', support,
                     ...action, reason });
             };
             const has = flag => followUp.queues.includes(flag);
             const later = (label, tab, section) => ({ rank: 16, label, tab, section });
+            // One project deadline, never one synthetic date per checklist item.
+            const deliveryOn = projectDeliveryOn(data);
+            if (deliveryOn && status !== 'completed' && data.roadmap?.p_deploy?.done !== true)
+                add('delivery', 'project', 'Project delivery · ' + deliveryOn, deliveryOn, '', {},
+                    later('Review project delivery', 'roadmap', 'delivery'));
             if (has('balance')) {
                 const reason = followUp.lines.find(line => line.startsWith('Balance ')) || 'Outstanding balance';
                 add('payment', 'settlement', reason, data.settlement?.dueOn, '', { queues: ['balance'] },
@@ -240,6 +261,13 @@
                     record.responsibleParty, { maintenance: { ...maintenance, openSupport: false } },
                     later('Review scheduled maintenance end date', 'studio', 'maintenance'));
             }
+            // A recorded start is a milestone only until it has passed. An
+            // arrangement starting and ending the same day gets one deadline.
+            const starts = studioCalendarDay(record.startsOn);
+            if (['scheduled', 'active', 'ending'].includes(maintenance?.state) &&
+                starts !== null && starts >= today && record.startsOn !== record.endsOn)
+                add('maintenance', 'start', 'Maintenance starts · ' + record.startsOn, record.startsOn,
+                    record.responsibleParty, {}, later('Review maintenance start date', 'studio', 'maintenance'));
             for (const ticket of followUp.support?.work || []) {
                 const request = ticket.legacy ? record : data.supportRequests[ticket.id];
                 add('support', ticket.legacy ? 'legacy-follow-up' : 'ticket:' + ticket.id,
@@ -274,7 +302,22 @@
                 filters.date === dailyWorkBucket(item)).sort(compareDailyWork) };
         }
 
-        function renderProjectDailyWork(items) {
+        function dailyWorkTaskMarkup(item) {
+            const escape = escapeAdminText;
+            const bucket = dailyWorkBucket(item);
+            const deadline = bucket === 'undated' ? 'No due date' : dailyWorkDates[bucket] + ' · ' + item.date;
+            return '<button type="button" class="block w-full min-w-0 text-left rounded-xl border border-white/10 p-3 hover:border-taurusGold/40 space-y-1 break-words" ' +
+                'data-daily-task data-id="' + escape(item.projectId) + '" data-next-tab="' + escape(item.tab) +
+                '" data-next-service="' + escape(item.service) + '" data-next-section="' + escape(item.section || '') + '" data-next-request="' + escape(item.requestId || '') + '" onclick="openProjectNextAction(this)">' +
+                '<span class="flex flex-wrap items-center justify-between gap-1 text-xs"><span class="font-bold text-taurusGold">' + escape(item.label) +
+                '</span><span class="' + (bucket === 'overdue' ? 'text-red-400' : 'text-gray-400') + '">' + escape(deadline) + '</span></span>' +
+                '<span class="block text-sm font-bold text-white">' + escape(item.title) + (item.status === 'completed' ? ' · Archived' : '') + '</span>' +
+                '<span class="block text-xs text-gray-300">' + escape(item.reason) + '</span>' +
+                '<span class="block text-xs text-gray-400">' + escape(dailyWorkTypes[item.type] + ' · ' + item.responsible +
+                    (item.assignee ? ' · ' + item.assignee : '')) + ' · Open project</span></button>';
+        }
+
+        function createProjectDailyWorkPanel() {
             const panel = document.getElementById('project-daily-work');
             const list = panel?.querySelector?.('[data-daily-list]');
             if (!list) return;
@@ -284,49 +327,53 @@
             const scope = panel.querySelector('[data-daily-scope]');
             const summary = panel.querySelector('[data-daily-summary]');
             const count = panel.querySelector('[data-daily-count]');
-            const render = () => {
-                const view = dailyWorkView(items, { date: date.value, type: type.value, responsible: responsible.value, scope: scope.value });
+            let items = [], now = new Date();
+            const calendar = createProjectCalendar(panel, () => {
+                render();
+                list.scrollTop = 0;
+            });
+            function render() {
+                const view = dailyWorkView(items, { date: calendar.active ? 'all' : date.value,
+                    type: type.value, responsible: responsible.value, scope: scope.value });
                 for (const option of date.options) option.textContent = dailyWorkDates[option.value] + ' · ' + view.counts[option.value];
-                count.textContent = view.items.length + ' of ' + view.counts.all + ' tasks';
-                list.innerHTML = view.items.map(item => {
-                    const escape = escapeAdminText;
-                    const bucket = dailyWorkBucket(item);
-                    const deadline = bucket === 'undated' ? 'No due date' : dailyWorkDates[bucket] + ' · ' + item.date;
-                    return '<button type="button" class="block w-full min-w-0 text-left rounded-xl border border-white/10 p-3 hover:border-taurusGold/40 space-y-1 break-words" ' +
-                        'data-daily-task data-id="' + escape(item.projectId) + '" data-next-tab="' + escape(item.tab) +
-                        '" data-next-section="' + escape(item.section || '') + '" data-next-request="' + escape(item.requestId || '') + '" onclick="openProjectNextAction(this)">' +
-                        '<span class="flex flex-wrap items-center justify-between gap-1 text-xs"><span class="font-bold text-taurusGold">' + escape(item.label) +
-                        '</span><span class="' + (bucket === 'overdue' ? 'text-red-400' : 'text-gray-400') + '">' + escape(deadline) + '</span></span>' +
-                        '<span class="block text-sm font-bold text-white">' + escape(item.title) + (item.status === 'completed' ? ' · Archived' : '') + '</span>' +
-                        '<span class="block text-xs text-gray-300">' + escape(item.reason) + '</span>' +
-                        '<span class="block text-xs text-gray-400">' + escape(dailyWorkTypes[item.type] + ' · ' + item.responsible +
-                            (item.assignee ? ' · ' + item.assignee : '')) + ' · Open project</span></button>';
-                }).join('') || '<p class="text-sm text-gray-400 py-4">No tasks match these filters.</p>';
-            };
-            const previous = responsible.value;
-            const parties = [...new Set(items.map(item => item.responsible))].sort();
-            const assignees = [...new Set(items.map(item => item.assignee).filter(Boolean))].sort();
-            responsible.replaceChildren(new Option('All responsibilities', 'all'),
-                ...parties.map(value => new Option(value, 'party:' + value)),
-                ...assignees.map(value => new Option('Assignee: ' + value, 'assignee:' + value)));
-            responsible.value = Array.from(responsible.options).some(option => option.value === previous) ? previous : 'all';
-            const all = dailyWorkView(items).counts;
-            summary.textContent = 'Daily work · ' + all.all + ' tasks · ' + all.overdue + ' overdue · ' + all.today + ' today';
-            panel.onchange = render;
-            render();
-        }
-
-        function clearProjectDailyWork(message) {
-            const panel = document.getElementById('project-daily-work');
-            const list = panel?.querySelector?.('[data-daily-list]');
-            if (!list) return;
-            panel.onchange = null;
-            panel.querySelector('[data-daily-summary]').textContent = 'Daily work';
-            panel.querySelector('[data-daily-count]').textContent = message;
-            const date = panel.querySelector('[data-daily-date]');
-            for (const option of date.options) option.textContent = dailyWorkDates[option.value];
-            panel.querySelector('[data-daily-responsible]').replaceChildren(new Option('All responsibilities', 'all'));
-            list.replaceChildren();
+                if (calendar.active) {
+                    list.innerHTML = calendar.render(view, now);
+                } else {
+                    count.textContent = view.items.length + ' of ' + view.counts.all + ' tasks';
+                    list.innerHTML = view.items.map(dailyWorkTaskMarkup).join('') ||
+                        '<p class="text-sm text-gray-400 py-4">No tasks match these filters.</p>';
+                }
+            }
+            function update(nextItems, currentTime) {
+                items = nextItems;
+                now = currentTime;
+                const previous = responsible.value;
+                const parties = [...new Set(items.map(item => item.responsible))].sort();
+                const assignees = [...new Set(items.map(item => item.assignee).filter(Boolean))].sort();
+                responsible.replaceChildren(new Option('All responsibilities', 'all'),
+                    ...parties.map(value => new Option(value, 'party:' + value)),
+                    ...assignees.map(value => new Option('Assignee: ' + value, 'assignee:' + value)));
+                responsible.value = Array.from(responsible.options).some(option => option.value === previous) ? previous : 'all';
+                const all = dailyWorkView(items).counts;
+                summary.textContent = 'Daily work & calendar · ' + all.all + ' tasks · ' + all.overdue + ' overdue · ' + all.today + ' today';
+                render();
+            }
+            function clear(message) {
+                items = [];
+                calendar.clear();
+                summary.textContent = 'Daily work & calendar';
+                count.textContent = message;
+                for (const option of date.options) option.textContent = dailyWorkDates[option.value];
+                responsible.replaceChildren(new Option('All responsibilities', 'all'));
+                // The workspace may have expanded a native select into a menu.
+                // Discard its cached assignee labels on unsubscribe or access loss.
+                for (const select of [responsible, date]) {
+                    select.parentElement.querySelector('[role="listbox"]')?.replaceChildren();
+                    select.dispatchEvent(new Event('change'));
+                }
+                list.replaceChildren();
+            }
+            return { update, clear };
         }
 
         function projectQueueBar(container) {
@@ -361,7 +408,7 @@
             if (projectsUnsubscribe) return refreshProjects?.();
             const container = document.getElementById('projects-grid');
             const bar = projectQueueBar(container);
-            clearProjectDailyWork('Loading tasks…');
+            const workPanel = createProjectDailyWorkPanel();
             let timer;
             bar.onclick = event => {
                 const queue = event.target.dataset.queue;
@@ -397,7 +444,7 @@
                         const stage = data.workflowStage || 'lead';
                         const progress = Math.min(100, Math.max(0, Number(data.progress) || 0));
                         const budget = Number(data.budget) || 0;
-                        const dueDate = data.dueDate || data.deliveryDate || null;
+                        const dueDate = projectDeliveryOn(data) || data.dueDate || data.deliveryDate || null;
                         const html = `
                             <div role="button" tabindex="0" data-id="${escapeAdminText(doc.id)}" data-next-tab="${nextAction?.tab || 'overview'}" data-next-section="${nextAction?.section || ''}" data-next-request="${escapeAdminText(nextAction?.requestId || '')}" onclick="openProjectNextAction(this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" data-agency-card class="group bg-white/5 border border-glassBorder rounded-2xl p-5 hover:border-taurusGold/40 transition-all cursor-pointer active:scale-[0.98]">
                                 <div class="flex items-start justify-between gap-3">
@@ -429,7 +476,7 @@
                         `;
                         cards.push({ html, support: followUp.support?.top });
                     });
-                    renderProjectDailyWork(dailyWork);
+                    workPanel?.update(dailyWork, now);
                     // Support views are work queues, not just unordered project lists.
                     // Keep the existing order for all other filters.
                     if (['support-open', 'support-overdue'].includes(selectedProjectQueue))
@@ -447,16 +494,15 @@
                 };
                 refreshProjects();
             }, () => {
-                projectsUnsubscribe?.();
-                clearProjectDailyWork('Projects unavailable');
+                projectsUnsubscribe?.('Projects unavailable');
                 container.innerHTML = collectionEmptyState('Projects unavailable', 'Reopen Projects to retry.', 'folder');
             });
-            projectsUnsubscribe = () => {
+            projectsUnsubscribe = (message = 'Loading tasks…') => {
                 unsubscribe();
                 clearTimeout(timer);
                 refreshProjects = projectsUnsubscribe = null;
                 bar.remove();
-                clearProjectDailyWork('Loading tasks…');
+                workPanel?.clear(message);
                 container.replaceChildren();
             };
         }

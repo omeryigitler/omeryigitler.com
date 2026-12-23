@@ -12,12 +12,6 @@
             ['handed-over', 'Handed over'], ['not-applicable', 'Not applicable']];
         const studioCurrencies = ['', 'EUR', 'TRY', 'USD', 'GBP'];
 
-        function studioCalendarDay(date) {
-            if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
-            const time = Date.parse(date);
-            return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === date ? time : null;
-        }
-
         function studioAccountConfigured(record = {}) {
             return !!(record.owner || record.reference || record.managementOwner || record.renewalOwner ||
                 studioCalendarDay(record.renewal) !== null || record.renewalFeeMinor != null ||
@@ -199,7 +193,7 @@
             return accounts;
         }
 
-        async function openProjectModal(id = null, providedDocs = null, initialTab = 'overview', initialSection = '', initialRequest = '') {
+        async function openProjectModal(id = null, providedDocs = null, initialTab = 'overview', initialSection = '', initialRecord = '') {
             document.getElementById('project-settlement')?.remove();
             clearProjectInvitation();
             document.getElementById('p-source').textContent = '';
@@ -294,18 +288,19 @@
                     renderStudioAccounts(studio.accounts || {});
                     renderHandover(studio.handover || {});
                     renderStudioMaintenance(studio.maintenance);
-                    renderStudioSupport(id, currentProjectData, initialSection === 'support' ? initialRequest : '');
+                    renderStudioSupport(id, currentProjectData, initialSection === 'support' ? initialRecord : '');
                     if (['roadmap', 'studio', 'financials'].includes(initialTab)) switchProjectTab(initialTab);
-                    if (initialTab === 'studio' && initialSection === 'maintenance') {
-                        const panel = document.getElementById('studio-maintenance');
-                        if (panel) {
-                            panel.open = true;
-                            panel.scrollIntoView({ block: 'start' });
-                            panel.querySelector('summary')?.focus({ preventScroll: true });
-                        }
+                    if (initialTab === 'roadmap' && initialSection === 'delivery') {
+                        const heading = document.getElementById('p_deploy-title');
+                        heading?.scrollIntoView({ block: 'center' });
+                        heading?.focus({ preventScroll: true });
                     }
-                    if (initialTab === 'studio' && initialSection === 'support') {
-                        const panel = document.getElementById('studio-support');
+                    if (initialTab === 'studio' && initialSection) {
+                        let panel;
+                        if (['maintenance', 'support'].includes(initialSection))
+                            panel = document.getElementById('studio-' + initialSection);
+                        if (initialSection === 'service' && studioProviders.some(provider => provider.toLowerCase() === initialRecord))
+                            panel = document.getElementById('studio-renewal-' + initialRecord)?.closest('details');
                         if (panel) {
                             panel.open = true;
                             panel.scrollIntoView({ block: 'start' });
@@ -549,6 +544,7 @@
             const reviews = projectReviewQueues(roadmapData);
             const openReviews = reviews.approval + reviews.revisions;
             const delivery = remaining ? remaining + ' handover tasks remaining' : 'Handover checklist complete';
+            const deliveryOn = projectDeliveryOn(currentProjectData);
             container.innerHTML = projectRoadmapPhases.map(phase => {
                 const state = roadmapData?.[phase.id] || {};
                 const status = phaseReviewStatus(state);
@@ -561,7 +557,7 @@
                     <section aria-labelledby="${title}" class="bg-white/5 border border-white/10 rounded-xl p-4 sm:p-5 space-y-3">
                         <div class="flex flex-wrap gap-3 justify-between items-start">
                             <div>
-                                <h4 id="${title}" class="text-sm font-bold text-white uppercase tracking-wider">${phase.label}</h4>
+                                <h4 id="${title}" tabindex="-1" class="text-sm font-bold text-white uppercase tracking-wider">${phase.label}</h4>
                                 <p class="text-xs text-gray-400 mt-1">${phase.sub}</p>
                             </div>
                             <button type="button" aria-pressed="${isDone}" ${blocked ? 'disabled' : ''} aria-label="${isDone ? 'Reopen' : 'Complete'} ${phase.label}"
@@ -575,6 +571,7 @@
                         </div>
                         ${phase.id === 'p_deploy' ? `
                             <div class="flex flex-wrap gap-2 items-center text-xs text-gray-300">
+                                ${deliveryOn ? '<span>Project delivery · ' + escapeAdminText(deliveryOn) + '</span>' : ''}
                                 <span>${delivery}${openReviews ? ' · ' + openReviews + ' open client reviews' : ''}</span>
                                 <button type="button" data-action="handover" class="text-taurusGold underline">Open handover checklist</button>
                             </div>` : ''}
