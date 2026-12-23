@@ -20,7 +20,7 @@ Projects, Clients, Proposals, Inbox and the original world/globe screen
 retain their existing admin modules inside a single lazy authenticated iframe.
 Only the production Startpage and the same origin are allowed by `frame-ancestors`.
 The navigation bridge verifies the referring origin, sender origin and source
-window. Its messages contain only readiness and allowlisted view names. It waits
+window. It handles readiness, section navigation, pricing handoff and date selection. It waits
 for the admin claim check before signaling readiness. An expired session offers
 a top-level Gateway renewal with a return to the selected section.
 
@@ -134,6 +134,20 @@ support request. The calendar never creates tasks or sends reminders.
   payments. Finish or discard these edits before saving the general form or
   opening Pricing. The original maintenance follow-up stays in Maintenance.
 
+## Navigation and date selection
+
+A triple tap on either public header logo opens Startpage. The old Agent URL
+opens the command bar without running a command. Keep the authenticated
+workspace template in the server build. The separate admin-only Agent script
+and iframe launcher are retired.
+
+The authenticated Agency frame enhances date inputs only after the trusted
+Startpage advertises calendar support. A one-use message port carries the
+answer. The calendar receives only ISO days and required, minimum and maximum
+constraints. The form rechecks validity before sending its normal input and
+change events. The original controls remain usable during an independent
+rollout of either site. The navigation and embedded lists remain scrollable.
+
 ## Project operations
 
 Select an existing client or choose **Create a new client** in **New project**.
@@ -168,3 +182,8 @@ For local browser verification, build the admin bundle and CSS, then run
 Chromium with synthetic projects, local controls and the project and payment
 handlers backed by an in-memory fixture. External requests are blocked.
 Firestore rules require separate emulator verification.
+
+To check the shared calendar, navigation and logo shortcut, build both sites
+and run `node scripts/check-taurus-calendar.js /path/to/startpage`. It serves
+both builds on isolated fixture origins at 1440 and 390 px with synthetic
+records, blocking external requests.

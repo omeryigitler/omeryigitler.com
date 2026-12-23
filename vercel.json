@@ -42,6 +42,11 @@
       "source": "/admin.html",
       "destination": "https://start.omeryigitler.com/#agency/overview",
       "permanent": false
+    },
+    {
+      "source": "/agent.html",
+      "destination": "https://start.omeryigitler.com/?focus=agent",
+      "permanent": false
     }
   ],
   "headers": [
