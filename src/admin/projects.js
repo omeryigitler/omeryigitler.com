@@ -411,7 +411,7 @@
             return { update, clear };
         }
 
-        function projectQueueBar(container) {
+        function projectQueueBar(container, toggle) {
             let bar = document.getElementById('project-queues');
             if (bar) return bar;
             document.getElementById('filter-active').textContent = 'Open';
@@ -431,7 +431,8 @@
                 if (key === 'maintenance-active') button.title = 'Recorded active maintenance not ending within 30 days';
                 bar.append(button);
             }
-            container.before(bar);
+            if (toggle) toggle.closest('[data-agency-toolbar]').after(bar);
+            else container.before(bar);
             return bar;
         }
 
@@ -442,14 +443,33 @@
             if (!db) return;
             if (projectsUnsubscribe) return refreshProjects?.();
             const container = document.getElementById('projects-grid');
-            const bar = projectQueueBar(container);
+            const toggle = container.parentElement?.querySelector('[data-queue-toggle]');
+            const bar = projectQueueBar(container, toggle);
             const workPanel = createProjectDailyWorkPanel();
             let timer;
+            function showFilters(open, restoreFocus = false) {
+                if (!toggle) return;
+                bar.hidden = !open;
+                toggle.setAttribute('aria-expanded', String(open));
+                if (open) bar.querySelector('[aria-pressed="true"]')?.focus();
+                else if (restoreFocus) toggle.focus();
+            }
+            if (toggle) {
+                showFilters(false);
+                toggle.onclick = () => showFilters(bar.hidden);
+                bar.onkeydown = event => {
+                    if (event.key !== 'Escape') return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    showFilters(false, true);
+                };
+            }
             bar.onclick = event => {
                 const queue = event.target.dataset.queue;
                 if (!Object.hasOwn(projectQueues, queue)) return;
                 selectedProjectQueue = queue;
                 refreshProjects?.();
+                showFilters(false, true);
             };
             const unsubscribe = db.collection('projects').onSnapshot(snapshot => {
                 refreshProjects = () => {
@@ -531,6 +551,13 @@
                         button.className = 'rounded-lg px-3 py-2 text-xs ' + (selected ? 'bg-taurusGold text-black' : 'text-gray-400');
                         button.textContent = projectQueues[key] + ' · ' + counts[key];
                     }
+                    if (toggle) {
+                        toggle.hidden = false;
+                        toggle.dataset.filtered = String(selectedProjectQueue !== 'all');
+                        toggle.querySelector('span').textContent =
+                            (selectedProjectQueue === 'all' ? 'Filters · All' : projectQueues[selectedProjectQueue]) +
+                            ' (' + counts[selectedProjectQueue] + ')';
+                    }
                     container.innerHTML = html || collectionEmptyState('No matching projects', 'Try another filter or search term.', 'folder');
                     timer = setTimeout(refreshProjects, Math.max(1, next - Date.now()));
                 };
@@ -544,6 +571,12 @@
                 unsubscribe();
                 clearTimeout(timer);
                 refreshProjects = projectsUnsubscribe = null;
+                if (toggle) {
+                    showFilters(false);
+                    toggle.hidden = true;
+                    toggle.onclick = null;
+                    toggle.querySelector('span').textContent = 'Filters';
+                }
                 bar.remove();
                 workPanel?.clear(message);
                 if (document.getElementById('project-trash')) renderProjectTrash([]);

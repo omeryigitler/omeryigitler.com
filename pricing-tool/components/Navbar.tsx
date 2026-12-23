@@ -23,8 +23,13 @@ const Navbar: React.FC<NavbarProps> = ({ currentView, setView, language, setLang
     { id: 'admin', label: t.admin, icon: Settings },
   ];
 
+  const active = React.useRef<HTMLButtonElement>(null);
+  React.useEffect(() => {
+    if (isAgencyPlugin()) active.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [currentView]);
+
   return (
-    <nav className="sticky top-0 z-50 bg-black/80 backdrop-blur-md border-b border-zinc-800">
+    <nav aria-label="Pricing sections" className="sticky top-0 z-50 bg-black/80 backdrop-blur-md border-b border-zinc-800">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex justify-start items-center h-16">
           <div className="flex items-center gap-4">
@@ -48,6 +53,8 @@ const Navbar: React.FC<NavbarProps> = ({ currentView, setView, language, setLang
               {navItems.map((item) => (
                 <button
                   key={item.id}
+                  ref={currentView === item.id ? active : undefined}
+                  aria-current={currentView === item.id ? 'page' : undefined}
                   onClick={() => setView(item.id)}
                   className={`flex items-center px-4 py-2.5 rounded-xl text-sm font-bold transition-all duration-300 focus:outline-none focus-visible:outline-none focus-visible:ring-0 ${currentView === item.id
                       ? 'bg-[#FFD700] text-black shadow-[0_0_15px_rgba(255,215,0,0.3)]'

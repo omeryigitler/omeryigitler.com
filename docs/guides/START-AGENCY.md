@@ -90,27 +90,19 @@ for its exact capabilities, quotas, approval boundaries and verification limits.
 The private workspace now uses one Manrope font family and shell-owned section
 headings; the original public homepage typography remains unchanged.
 
-## Collection UI consistency
+## Agency layout
 
-Projects, Clients, Proposals and Inbox use one scoped collection layout: a 44px
-status/action toolbar, matching surfaces and a 320px empty state (280px at narrow
-widths). Selection actions appear only while records are selected. Filter state
-uses `aria-pressed`, independent of legacy utility-class mutations. Terminal label
-font rules now resolve to Manrope through the scoped `--admin-mono` variable;
-scanline overlays are disabled in the embedded workspace. Public pages are unaffected.
+All sections share a 64px header with the Taurus mark and section title. At
+800px and below a 52px header sits above scrollable section navigation. The
+desktop content inset is 24px, reduced to 16px on smaller screens. Agency
+Pricing uses the same spacing and keeps its tabs scrollable. Standalone pricing
+and print retain their own styles.
 
-The Startpage sidebar reuses the existing tightly cropped Taurus SVG mark, replacing
-the padded raster image. Its text contrast and shared surface colors match the
-collection modules. No authentication, API, pricing, pipeline, globe or Firestore
-behavior was changed.
-
-Browser QA used the actual shell, HTML, CSS, list renderers and filter functions
-with isolated synthetic snapshots. All four empty layouts were measured at the
-same 38px left inset, 44px toolbar and 320px empty-content height. Populated lists,
-filter changes, selection counts and 390px table/card layouts were also exercised.
-This does not claim a live authenticated customer-data test.
-
-![Collection UI in isolated QA](../agency-ui-consistency.png)
+Projects, Clients, Proposals and Inbox use a 40px minimum toolbar. Actions can
+wrap on narrow screens. Selection actions only appear while records are selected.
+**Filters** in Projects shows the active follow-up and matching project count.
+Expand it to see every option and its count. Selecting a filter closes the panel.
+Escape closes it without changing the selection. Both return focus to the trigger.
 
 ## Daily work and project changes
 
@@ -186,4 +178,5 @@ Firestore rules require separate emulator verification.
 To check the shared calendar, navigation and logo shortcut, build both sites
 and run `node scripts/check-taurus-calendar.js /path/to/startpage`. It serves
 both builds on isolated fixture origins at 1440 and 390 px with synthetic
-records, blocking external requests.
+records, blocking external requests. Append `--layout` to check the shared
+header, navigation, project filters and Pricing instead of the calendar flows.
