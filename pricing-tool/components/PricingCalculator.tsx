@@ -355,13 +355,13 @@ const PricingCalculator: React.FC<Props> = ({ config, addons, onRequestUpdate, o
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-12 sm:px-6 lg:px-8">
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-12">
+      <div data-calculator className="grid grid-cols-1 lg:grid-cols-3 gap-12">
 
         {/* Input Form */}
         <div className="lg:col-span-2 space-y-8">
 
           {/* Section 1: Project Details */}
-          <div className="bg-zinc-900/70 rounded-3xl border border-zinc-800 p-8 sm:p-10 shadow-[0_0_60px_rgba(255,215,0,0.12)] relative overflow-hidden">
+          <div data-calculator-panel className="bg-zinc-900/70 rounded-3xl border border-zinc-800 p-8 sm:p-10 shadow-[0_0_60px_rgba(255,215,0,0.12)] relative overflow-hidden">
             <div className="absolute -top-24 -right-24 w-56 h-56 bg-[#FFD700]/10 rounded-full blur-3xl pointer-events-none"></div>
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8 relative z-10">
               <div className="flex items-center">
@@ -574,7 +574,7 @@ const PricingCalculator: React.FC<Props> = ({ config, addons, onRequestUpdate, o
           </div>
 
           {/* Section 2: Delivery & Maintenance (Middle - RED Theme) */}
-          <div className="bg-zinc-900/70 rounded-3xl border border-zinc-800 p-8 sm:p-10 shadow-[0_0_60px_rgba(255,215,0,0.08)] relative">
+          <div data-calculator-panel className="bg-zinc-900/70 rounded-3xl border border-zinc-800 p-8 sm:p-10 shadow-[0_0_60px_rgba(255,215,0,0.08)] relative">
             <h2 className="text-2xl font-bold text-white mb-8 flex items-center font-poppins">
               <span className="bg-zinc-800 text-[#FFD700] w-10 h-10 flex items-center justify-center rounded-xl mr-4 text-sm font-bold border border-zinc-700">02</span>
               {t.title2}
@@ -614,7 +614,7 @@ const PricingCalculator: React.FC<Props> = ({ config, addons, onRequestUpdate, o
           </div>
 
           {/* Section 3: Add-ons (Indigo) */}
-          <div className="bg-zinc-900/70 rounded-3xl border border-zinc-800 p-8 sm:p-10 shadow-[0_0_60px_rgba(255,215,0,0.08)] relative">
+          <div data-calculator-panel className="bg-zinc-900/70 rounded-3xl border border-zinc-800 p-8 sm:p-10 shadow-[0_0_60px_rgba(255,215,0,0.08)] relative">
             <h2 className="text-2xl font-bold text-white mb-8 flex items-center font-poppins">
               <span className="bg-zinc-800 text-[#FFD700] w-10 h-10 flex items-center justify-center rounded-xl mr-4 text-sm font-bold border border-zinc-700">03</span>
               {t.title3}
@@ -652,7 +652,7 @@ const PricingCalculator: React.FC<Props> = ({ config, addons, onRequestUpdate, o
         {/* Live Summary Sidebar */}
         <div className="lg:col-span-1">
           <div className="sticky top-24 space-y-6">
-            <div className="bg-zinc-900/80 rounded-3xl shadow-2xl p-8 overflow-hidden relative border border-zinc-800 group hover:border-[#FFD700]/50 transition-colors duration-500">
+            <div data-calculator-panel className="bg-zinc-900/80 rounded-3xl shadow-2xl p-8 overflow-hidden relative border border-zinc-800 group hover:border-[#FFD700]/50 transition-colors duration-500">
               <div className="absolute -top-32 -right-32 w-64 h-64 bg-[#FFD700]/10 rounded-full blur-3xl pointer-events-none group-hover:bg-[#FFD700]/20 transition-all duration-500"></div>
 
               <h3 className="text-[10px] font-bold tracking-[0.2em] text-zinc-500 mb-8 relative z-10 border-b border-zinc-900 pb-4">

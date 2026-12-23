@@ -1,4 +1,5 @@
 // Opt in after building both sites. Pass the Startpage checkout as argv[2].
+// Use --layout for the Agency navigation, project filters and Pricing checks only.
 // All requests are intercepted. No external URL, account or database is used.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -33,16 +34,25 @@ const dialog = 'dialog[open][aria-label="Select date"]';
 async function fixture(page) {
   await page.setRequestInterception(true);
   page.on('request', async request => {
-    const {origin, pathname} = new URL(request.url());
+    const {origin, pathname, searchParams} = new URL(request.url());
     const send = (body, contentType = 'text/html') => request.respond({status:200, body, contentType,
       headers: {'Access-Control-Allow-Origin':shell, 'Access-Control-Allow-Credentials':'true'}});
     if (origin === shell && pathname.startsWith('/_next/static/')) {
       const file = path.join(start, '.next', pathname.slice(7));
       if (fs.existsSync(file)) return send(local(file), pathname.endsWith('.css')?'text/css':'text/javascript');
     }
+    if (origin === shell && pathname === '/taurus-mark.svg')
+      return send(local(path.join(start,'public',pathname)),'image/svg+xml');
     if (origin === shell && ['/', '/appointments'].includes(pathname))
       return send(local(path.join(start,'.next/server/app',pathname === '/'?'index.html':'appointments.html')));
     if (origin === site && pathname === '/workspace.html') return send(markup);
+    if (origin === site && pathname === '/tools/pricing/index.html') return send(asset(pathname));
+    if (origin === site && /^\/tools\/pricing\/assets\/[\w-]+\.(css|js)$/.test(pathname))
+      return send(asset(pathname), pathname.endsWith('.css')?'text/css':'text/javascript');
+    if (origin === site && pathname === '/api/agent' && searchParams.get('action') === 'studio-pricing-config')
+      return send(JSON.stringify({ok:true,...require('../lib/studio-leads').defaultSettings()}),'application/json');
+    if (origin === site && pathname === '/api/agent')
+      return send('{"ok":false,"error":"Offline layout fixture"}', 'application/json');
     if (origin === site && /^\/assets\/css\/[\w-]+\.css$/.test(pathname)) return send(asset(pathname),'text/css');
     if (origin === site && ['/', '/projects.html'].includes(pathname)) {
       const logo = asset(pathname === '/'?'index.html':'projects.html').match(/<a [^>]+class="brand logo-container"[^>]*>/)[0];
@@ -54,12 +64,69 @@ async function fixture(page) {
   });
 }
 
-async function check(browser,width) {
+async function checkLayout(page, frame, width) {
+  const top = async (target, selector) => Math.round((await (await target.waitForSelector(selector,{visible:true})).boundingBox()).y);
+  const header = await page.$eval('#agency-title', el=>el.closest('header').getBoundingClientRect().height);
+  const firstCard = await top(frame,'[data-agency-card]');
+  assert.ok(header <= 65 && firstCard <= (width===390 ? 325 : 235), JSON.stringify({header,firstCard}));
+  const filters = '[data-queue-toggle]';
+  const count = () => frame.$$eval('[data-agency-card]', cards=>cards.length);
+  assert.equal(await frame.$eval('#project-queues', el=>el.hidden),true);
+  await frame.click(filters);
+  assert.equal(await frame.$$eval('#project-queues button', buttons=>buttons.length),19);
+  assert.equal(await frame.evaluate(()=>document.activeElement.dataset.queue),'all');
+  await page.keyboard.press('Escape');
+  assert.equal(await frame.evaluate(()=>document.activeElement.matches('[data-queue-toggle]')),true);
+  await frame.click(filters);
+  await frame.click('[data-queue="maintenance-none"]');
+  assert.equal(await count(),1);
+  assert.match(await frame.$eval(filters,b=>b.innerText),/No maintenance recorded\s*\(1\)/);
+  await frame.evaluate(()=>{records.c={name:'Closed',status:'completed'};emit();});
+  await frame.click('#filter-all-projects');
+  assert.equal(await count(),2);
+  assert.equal(await frame.$eval('#project-queues', el=>el.hidden),true);
+  assert.ok(await frame.$eval('[data-agency-toolbar]',el=>el.scrollWidth<=el.clientWidth+1));
+  await frame.click(filters);
+  await frame.click('[data-queue="all"]');
+  assert.equal(await count(),3);
+  await frame.click('[data-daily-summary]');
+  await frame.waitForSelector('#project-daily-work[open]');
+  await page.evaluate(()=>[...document.querySelectorAll('nav button')].find(b=>b.innerText==='Pricing').click());
+  const pricing = await page.waitForFrame(f=>f.url().startsWith(site+'/tools/pricing/'));
+  const panel = await top(pricing,'body.plugin-agency main h2');
+  assert.equal(await page.$eval('#agency-title',el=>el.closest('header').getBoundingClientRect().height),header);
+  assert.ok(panel<=225, JSON.stringify({width,panel}));
+  assert.equal(await pricing.$$eval('nav button:not([data-language-switcher] button)',bs=>bs.length),6);
+  assert.ok(await pricing.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  await pricing.click('nav button[aria-current="page"]');
+  await pricing.evaluate(()=>[...document.querySelectorAll('nav button')].find(b=>b.innerText==='Settings').click());
+  await pricing.waitForFunction(()=>document.querySelector('nav [aria-current]')?.innerText==='Settings');
+  assert.ok(await pricing.$eval('nav [aria-current]',b=>b.getBoundingClientRect().right<=innerWidth));
+  // Verify the shared shell independently of module data and authentication.
+  const sections = await page.$$eval('nav[aria-label="Agency sections"] button', buttons=>buttons.map(b=>b.innerText));
+  for (const section of sections) {
+    await page.evaluate(title=>[...document.querySelectorAll('nav[aria-label="Agency sections"] button')]
+      .find(b=>b.innerText===title).click(),section);
+    await page.waitForFunction(title=>{
+      const current=document.querySelector('nav[aria-label="Agency sections"] [aria-current]');
+      const box=current?.getBoundingClientRect();
+      return current?.innerText===title && document.querySelector('#agency-title')?.innerText===title &&
+        box.left>=0 && box.right<=innerWidth;
+    },{},section);
+    assert.equal(await page.$eval('#agency-title',el=>el.closest('header').getBoundingClientRect().height),header,section);
+  }
+  await page.click('[aria-label="Close agency workspace"]');
+  await page.waitForSelector('#agency-title',{hidden:true});
+  console.log({width,header,firstCard,pricingHeading:panel,sections:sections.length});
+}
+
+async function check(browser,width,layout) {
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.setDefaultTimeout(5800);
-  await page.setViewport({width,height:width===390?844:640});
+  const height = width===390 ? 844 : 640;
+  await page.setViewport({width,height:width===390?height:460});
   await fixture(page);
   await page.goto(shell + '/#agency/projects');
   const frame = await page.waitForFrame(f => f.url().startsWith(site + '/workspace.html'));
@@ -79,6 +146,13 @@ async function check(browser,width) {
   });
   assert.equal(nav[0], 'none');
   assert.ok(nav[1] > 0, 'Navigation must still scroll');
+  if (width!==390) await page.setViewport({width,height});
+  if (layout) {
+    await checkLayout(page,frame,width);
+    assert.deepEqual(errors,[]);
+    await page.close();
+    return;
+  }
   const open = async id => {
     await frame.evaluate(id => openProjectModal(id), id);
     await frame.waitForSelector('#p-delivery-on + .taurus-date-trigger',{visible:true});
@@ -180,6 +254,6 @@ async function check(browser,width) {
     args: [...chromium.args,'--host-resolver-rules=MAP * ~NOTFOUND','--no-proxy-server']});
   try {
     console.log(await browser.version());
-    for (const width of [1440,390]) await check(browser,width);
+    for (const width of [1440,390]) await check(browser,width,process.argv.includes('--layout'));
   } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});

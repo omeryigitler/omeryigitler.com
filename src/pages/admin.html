@@ -421,6 +421,9 @@
                         <button id="filter-completed" type="button" data-filter="completed" aria-pressed="false" onclick="filterProjects('completed')">Archived</button>
                         <button id="filter-all-projects" type="button" data-filter="all" aria-pressed="false" onclick="filterProjects('all')">All projects</button>
                     </div>
+                    <button type="button" data-queue-toggle data-agency-action="secondary" aria-expanded="false" aria-controls="project-queues" hidden>
+                        <i data-lucide="sliders-horizontal"></i><span>Filters</span><i data-lucide="chevron-down"></i>
+                    </button>
                     <button type="button" onclick="openProjectModal()" data-agency-action="primary"><i data-lucide="plus"></i>New project</button>
                 </div>
 

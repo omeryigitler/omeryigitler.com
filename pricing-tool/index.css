@@ -12,8 +12,6 @@
 }
 html { scrollbar-gutter: stable; }
 body:not(:has([data-print-document])) { background: #050505; }
-body.plugin-agency nav { overflow-x: auto; }
-body.plugin-agency nav > div { min-width: 680px; }
 body.plugin-agency nav [data-language-switcher] { display: none; }
 body.plugin-agency, body.plugin-agency .font-mono, body.plugin-agency .font-display,
 body.plugin-agency h1, body.plugin-agency h2, body.plugin-agency h3 { font-family: Manrope, system-ui, sans-serif !important; }
@@ -26,4 +24,31 @@ body.plugin-agency .border-zinc-800 { border-color: #ffffff14; }
 input[type=range] { appearance: none; -webkit-appearance: none; height: 5px; border-radius: 8px; background: #FFD70030; cursor: pointer; }
 input[type=range]::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #FFD700; border: 3px solid #050505; box-shadow: 0 0 0 1px #FFD700; }
 input[type=range]::-moz-range-thumb { width: 15px; height: 15px; border-radius: 50%; background: #FFD700; border: 2px solid #050505; }
-body.plugin-agency, body.plugin-agency * { scrollbar-width: thin; scrollbar-color: #665918 #080704; }
+/* Shared Agency toolbar spacing. Standalone pricing and print keep their own layout. */
+@media screen {
+  html:has(body.plugin-agency) { scrollbar-gutter: auto; scrollbar-width: none; }
+  body.plugin-agency { --agency-edge: 24px; --agency-gap: 16px; }
+  body.plugin-agency * { scrollbar-width: none; }
+  html:has(body.plugin-agency)::-webkit-scrollbar,
+  body.plugin-agency *::-webkit-scrollbar { display: none; }
+  body.plugin-agency nav { overflow-x: auto; scroll-padding-inline: var(--agency-edge); background: #080806; }
+  body.plugin-agency nav > div { min-width: max-content; padding-inline: var(--agency-edge); }
+  body.plugin-agency nav > div > div { height: 54px; }
+  body.plugin-agency nav button {
+    white-space: nowrap; min-height: 36px; border-radius: 8px; padding: 8px 12px;
+    font: 600 12px/1.4 Manrope, system-ui, sans-serif; box-shadow: none;
+  }
+  body.plugin-agency nav button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+  body.plugin-agency main > .mx-auto { padding-top: var(--agency-gap); padding-inline: var(--agency-edge); }
+  body.plugin-agency [data-calculator] { gap: 20px; }
+  body.plugin-agency [data-calculator] .sticky { top: calc(55px + var(--agency-gap)); }
+  body.plugin-agency [data-calculator-panel] { padding: clamp(16px, 2vw, 24px); border-radius: 16px; }
+  body.plugin-agency [data-calculator-panel] h2 { font-size: 19px; line-height: 1.3; }
+  body.plugin-agency [data-calculator-panel] > .mb-8 { margin-bottom: 18px; }
+  body.plugin-agency [data-calculator-panel] > .grid { gap: 16px; }
+  body.plugin-agency [data-calculator-panel] > .grid > .rounded-2xl { padding: 16px; }
+}
+@media screen and (max-width: 816px) {
+  body.plugin-agency { --agency-edge: 16px; --agency-gap: 12px; }
+  body.plugin-agency nav button { min-height: 40px; padding-inline: 10px; }
+}
