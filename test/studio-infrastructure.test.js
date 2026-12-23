@@ -133,12 +133,15 @@ test('Save Changes only writes the selected project, preserves settlement/checkl
         firebase: { firestore: { FieldValue: { serverTimestamp: () => 1 } } },
         db: { collection(name) {
             assert.equal(name, 'projects');
-            return { doc(id) { return { async update(patch) {
-                if (!allowed) throw new Error('permission-denied');
-                writes.push(id);
-                assert.ok(!Object.hasOwn(patch, 'settlement'));
-                Object.assign(rows[id], plain(patch));
-            } }; } };
+            return { doc: id => ({ id }) };
+        }, async runTransaction(work) {
+            return work({ get: ref => ({ exists: !!rows[ref.id], data: () => plain(rows[ref.id]) }),
+                update({ id }, patch) {
+                    if (!allowed) throw new Error('permission-denied');
+                    writes.push(id);
+                    assert.ok(!Object.hasOwn(patch, 'settlement'));
+                    Object.assign(rows[id], plain(patch));
+                } });
         } }
     });
     const reopen = id => { setProject(plain(rows[id]), id); renderStudioAccounts(rows[id].studio.accounts); };

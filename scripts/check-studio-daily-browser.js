@@ -1,12 +1,15 @@
 // Opt-in real Chromium check. Run build:admin and build:css first.
 // All admin UI source is real; persistence and authentication are an isolated
-// two-project in-memory fixture, never Firebase, Startpage, or production API.
+// in-memory fixture, never Firebase, Startpage, or production API.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const chromium = require('@sparticuz/chromium');
 const puppeteer = require('puppeteer-core');
+const fixtureBackend = require('../test/helpers/studio-project-fixture.cjs');
+const operations = require('../lib/studio-projects');
+const payments = require('../lib/studio-settlement');
 const root = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const css = ['styles', 'admin', 'start-agency-embed', 'workspace-controls']
@@ -44,8 +47,16 @@ const snapshot = id => ({ id, exists: Object.hasOwn(records,id), data: () => str
 const emit = () => listener?.(Object.keys(records).map(snapshot));
 const apply = (id, patch) => { if (deny || !Object.hasOwn(records,id)) throw Error('permission-denied');
     records[id] = {...records[id], ...structuredClone(patch)}; writes++; emit(); };
+window.fetch = async (url, opts) => {
+    if (deny || denyRead || opts.method !== 'POST') throw Error('permission-denied');
+    const { result, projects } = await window.fixtureOperation(url, JSON.parse(opts.body), records);
+    if (result.ok) { Object.assign(records, projects); emit(); }
+    return { ok: result.ok, json: async () => result };
+};
 db = {
-    collection(name) { if (name !== 'projects') throw Error('Unexpected collection: '+name);
+    collection(name) {
+        if (name === 'clients') return { get: async () => ({docs:[{ id:'fixture', data: () => ({ name:'Test studio', email:'studio@example.invalid' }) }]}) };
+        if (name !== 'projects') throw Error('Unexpected collection: '+name);
         return { onSnapshot(fn, onError) { subscriptions++; listener=fn; stopWithError=onError; queueMicrotask(emit); return () => {listener=null;}; },
             doc(id) { return { id, get: async () => {reads++; if (denyRead) throw Error('permission-denied'); return snapshot(id);}, update: async patch => apply(id,patch) }; } };
     },
@@ -70,6 +81,24 @@ async function run() {
         console.log('Launched ' + await browser.version());
         for (const width of [1440,390]) {
             const page = await browser.newPage();
+            const backend = fixtureBackend();
+            backend.seed('clients/fixture', { name: 'Test studio', email: 'studio@example.invalid' });
+            await page.exposeFunction('fixtureOperation', async (url, body, records) => {
+                for (const [id, data] of Object.entries(records)) backend.seed('projects/' + id, data);
+                const handler = {
+                    '/api/agent?action=studio-project-manage': operations.run,
+                    '/api/agent?action=studio-settlement-save': payments.save
+                }[url];
+                assert.equal(typeof handler, 'function', 'Unexpected local request');
+                try {
+                    const result = await handler(body, backend.actor, backend);
+                    const projects = Object.fromEntries([...backend.rows].filter(([key]) => key.startsWith('projects/'))
+                        .map(([key, data]) => [key.split('/')[1], data]));
+                    return { result: { ok: true, ...result }, projects };
+                } catch (error) {
+                    return { result: { ok: false, error: error.message } };
+                }
+            });
             const errors = [];
             page.on('pageerror', err => errors.push(err.message));
             page.on('console', message => { if (message.type() === 'error' && !/Content Security Policy|favicon.ico|Failed to load resource/.test(message.text())) errors.push(message.text()); });
@@ -342,6 +371,97 @@ async function run() {
                 document.getElementById('studio-notes').value, document.getElementById('btn-doc-quote').onclick]), [null, null, null, '', null]);
             await page.evaluate(() => { denyRead = false; });
             console.log(width + 'px: compiled admin, draft guards, review, handover, delivery reschedule and clear, pricing handoff and denied read passed');
+            const fits = async selector => {
+                const overflow = await page.$eval(selector, el => el.scrollWidth - el.clientWidth);
+                assert.ok(overflow <= 1, selector + ' overflows by ' + overflow);
+            };
+            await page.click('#project-reminders');
+            assert.equal(await readValue('[data-daily-date]'), 'reminders');
+            assert.ok((await list()).some(item => item.text.includes('overdue payment')));
+            assert.ok(!(await list()).some(item => item.text.includes('Maintenance ends')));
+            await select('[data-daily-date]', 'all');
+            await page.click('button[onclick="openProjectModal()"]');
+            await wait(() => document.getElementById('manual-client')?.options.length === 3);
+            await select('#manual-client', 'client:fixture');
+            await select('#manual-currency', 'EUR');
+            await select('#manual-template', 'landing');
+            await set('#p-name', 'Manual fixture');
+            await set('#p-delivery-on', await page.evaluate(() => calendar(-1)));
+            await fits('#project-identity');
+            await page.click('#tab-btn-studio');
+            await page.click('#studio-launch summary');
+            await page.click('#launch-mobile');
+            await fits('#studio-launch');
+            await page.click(saveProjectButton);
+            await hidden();
+            const id = await page.evaluate(() => Object.keys(records).find(k => records[k].projectName === 'Manual fixture'));
+            assert.ok(id);
+            await clickTask(id, 'Review project delivery');
+            await wait(() => document.activeElement?.id === 'p_deploy-title');
+            assert.equal(await readValue('#p-client'), 'Test studio');
+            assert.equal(await page.$eval('#launch-mobile', el => el.checked), true);
+            assert.match(await readValue('#studio-brief'), /Primary offer/);
+            await page.click('#tab-btn-documents');
+            await page.click('[data-backup]');
+            await wait(() => document.querySelector('[data-versions] button'));
+            await fits('#project-backups');
+            await page.click('#tab-btn-studio');
+            await set('#studio-notes', 'Changed after backup');
+            await page.click(saveProjectButton);
+            await hidden();
+            await clickTask(id, 'Review project delivery');
+            await wait(() => document.getElementById('studio-notes').value === 'Changed after backup');
+            await page.click('#tab-btn-documents');
+            await page.click('[data-list-backups]');
+            await wait(() => document.querySelector('[data-versions] button'));
+            await page.click('[data-versions] button');
+            await dialog('RESTORE BACKUP');
+            await wait(() => currentProjectData?.operationLog?.at(-1)?.type === 'recover');
+            assert.equal(await readValue('#studio-notes'), '');
+            await page.click('#tab-btn-studio');
+            await set('#studio-notes', 'My unsaved edit');
+            await page.evaluate(id => { records[id].studio.notes = 'Saved elsewhere'; }, id);
+            await page.click(saveProjectButton);
+            await dialog('PROJECT CHANGED');
+            assert.equal(await page.evaluate(id => records[id].studio.notes, id), 'Saved elsewhere');
+            await close(true);
+            await clickTask('alpha', 'overdue payment');
+            await wait(() => document.getElementById('payment-add'));
+            await set('#payment-add', '25.00');
+            await select('#payment-kind', 'interim');
+            await page.click('#project-settlement > button');
+            await wait(() => records.alpha.settlement.received === 2500);
+            await set('#cost-amount', '7.50');
+            await page.click('[data-add-cost]');
+            await wait(() => records.alpha.expenses?.version === 1);
+            await fits('#project-settlement');
+            await fits('#project-costs');
+            assert.equal(await page.evaluate(() => projectMargin(currentProjectData).cash), 1750);
+            await close();
+            await clickTask('alpha', 'overdue payment');
+            await wait(() => document.querySelector('[data-payments]')?.innerText.includes('interim'));
+            assert.match(await page.$eval('[data-expenses]', el => el.innerText), /Domain/);
+            await page.click('#tab-btn-timeline');
+            await fits('#project-timeline');
+            const history = await page.$eval('#project-timeline', el => el.innerText);
+            assert.match(history, /Recorded interim/);
+            assert.match(history, /Cost · Domain/);
+            assert.match(history, /Support reopened/);
+            await close();
+            await clickTask(id, 'Review project delivery');
+            await wait(() => document.activeElement?.id === 'p_deploy-title');
+            await page.click('#p-delete-btn');
+            await dialog('MOVE TO TRASH');
+            await hidden();
+            assert.ok(!(await list()).some(item => item.id === id));
+            await page.click('#project-trash summary');
+            await page.click('#project-trash button');
+            await dialog('RESTORE PROJECT');
+            await wait(() => document.getElementById('project-trash').hidden);
+            assert.ok((await list()).some(item => item.id === id));
+            assert.equal(await page.evaluate(id => records[id].clientId, id), 'fixture');
+            assert.equal(await page.evaluate(() => JSON.stringify(records.beta)), betaBefore);
+            console.log(width + 'px: reminders, explicit client, template, launch checks, conflict, backups, payments, costs, timeline and trash restore passed');
             const layout = await page.evaluate(() => {
                 const panel=document.getElementById('project-daily-work'), rect=panel.getBoundingClientRect();
                 return {width:innerWidth, left:rect.left, right:rect.right, overflow:panel.scrollWidth-panel.clientWidth};

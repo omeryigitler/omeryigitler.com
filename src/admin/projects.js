@@ -165,7 +165,13 @@
 
         function projectNextAction(data, now, followUp = projectFollowUp(data, now)) {
             const ranked = rankedProjectAction(data, now, followUp);
-            if (!ranked) return null;
+            if (!ranked) {
+                const due = projectDeliveryOn(data);
+                if (due && data.status !== 'completed' && data.roadmap?.p_deploy?.done !== true &&
+                    studioCalendarDay(due) <= Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()))
+                    return { label: 'Review project delivery', reason: 'Project delivery · ' + due, tab: 'roadmap', section: 'delivery' };
+                return null;
+            }
             const { rank, ...action } = ranked;
             return action;
         }
@@ -196,6 +202,7 @@
         // Narrow the existing follow-up calculation to that record so the card
         // and the daily dashboard use the very same priority and navigation.
         function projectDailyWork(projectId, data, now, followUp = projectFollowUp(data, now)) {
+            if (data.trashedAt) return [];
             const work = [];
             const title = data.projectName || data.name || 'Untitled';
             const status = data.status || 'active';
@@ -305,8 +312,10 @@
                     (item.assignee && filters.responsible === 'assignee:' + item.assignee)));
             const counts = Object.fromEntries(Object.keys(dailyWorkDates).map(key => [key, 0]));
             for (const item of scoped) { counts.all++; counts[dailyWorkBucket(item)]++; }
-            return { counts, items: scoped.filter(item => !filters.date || filters.date === 'all' ||
-                filters.date === dailyWorkBucket(item)).sort(compareDailyWork) };
+            const reminders = scoped.filter(item => item.days !== null && item.days <= 7);
+            const filtered = filters.date === 'reminders' ? reminders : scoped.filter(item =>
+                !filters.date || filters.date === 'all' || filters.date === dailyWorkBucket(item));
+            return { counts, reminderCount: reminders.length, items: filtered.sort(compareDailyWork) };
         }
 
         function dailyWorkTaskMarkup(item) {
@@ -335,14 +344,27 @@
             const summary = panel.querySelector('[data-daily-summary]');
             const count = panel.querySelector('[data-daily-count]');
             let items = [], now = new Date();
+            const reminders = document.getElementById('project-reminders');
             const calendar = createProjectCalendar(panel, () => {
                 render();
                 list.scrollTop = 0;
             });
+            if (reminders) reminders.onclick = () => {
+                panel.open = true;
+                for (const select of [scope, type, responsible]) {
+                    select.value = 'all';
+                    select.dispatchEvent(new Event('change'));
+                }
+                date.value = 'reminders';
+                panel.querySelector('[data-work-view="list"]').click();
+                date.dispatchEvent(new Event('change'));
+                list.scrollIntoView({ block: 'nearest' });
+            };
             function render() {
                 const view = dailyWorkView(items, { date: calendar.active ? 'all' : date.value,
                     type: type.value, responsible: responsible.value, scope: scope.value });
-                for (const option of date.options) option.textContent = dailyWorkDates[option.value] + ' · ' + view.counts[option.value];
+                for (const option of date.options) option.textContent = option.value === 'reminders' ?
+                    'Overdue & next 7 days · ' + view.reminderCount : dailyWorkDates[option.value] + ' · ' + view.counts[option.value];
                 if (calendar.active) {
                     list.innerHTML = calendar.render(view, now);
                 } else {
@@ -361,16 +383,22 @@
                     ...parties.map(value => new Option(value, 'party:' + value)),
                     ...assignees.map(value => new Option('Assignee: ' + value, 'assignee:' + value)));
                 responsible.value = Array.from(responsible.options).some(option => option.value === previous) ? previous : 'all';
-                const all = dailyWorkView(items).counts;
+                const { counts: all, reminderCount } = dailyWorkView(items);
+                if (reminders) {
+                    reminders.hidden = !reminderCount;
+                    reminders.textContent = 'Reminders · ' + all.overdue + ' overdue · ' + all.today +
+                        ' today · ' + (reminderCount - all.today - all.overdue) + ' in the next 7 days →';
+                }
                 summary.textContent = 'Daily work & calendar · ' + all.all + ' tasks · ' + all.overdue + ' overdue · ' + all.today + ' today';
                 render();
             }
             function clear(message) {
                 items = [];
+                if (reminders) { reminders.hidden = true; reminders.onclick = null; reminders.textContent = ''; }
                 calendar.clear();
                 summary.textContent = 'Daily work & calendar';
                 count.textContent = message;
-                for (const option of date.options) option.textContent = dailyWorkDates[option.value];
+                for (const option of date.options) option.textContent = dailyWorkDates[option.value] || 'Overdue & next 7 days';
                 responsible.replaceChildren(new Option('All responsibilities', 'all'));
                 // The workspace may have expanded a native select into a menu.
                 // Discard its cached assignee labels on unsubscribe or access loss.
@@ -431,8 +459,14 @@
                     const counts = Object.fromEntries(Object.keys(projectQueues).map(key => [key, 0]));
                     const cards = [];
                     const dailyWork = [];
+                    const trash = [];
                     snapshot.forEach(doc => {
                         const data = doc.data();
+                        if (data.trashedAt) {
+                            trash.push([doc.id, data]);
+                            if (editingProjectId === doc.id) dismissProjectModal();
+                            return;
+                        }
                         const followUp = projectFollowUp(data, now);
                         dailyWork.push(...projectDailyWork(doc.id, data, now, followUp));
                         const projectTitle = data.projectName || data.name || 'Untitled';
@@ -483,6 +517,7 @@
                         `;
                         cards.push({ html, support: followUp.support?.top });
                     });
+                    if (document.getElementById('project-trash')) renderProjectTrash(trash);
                     workPanel?.update(dailyWork, now);
                     // Support views are work queues, not just unordered project lists.
                     // Keep the existing order for all other filters.
@@ -511,6 +546,7 @@
                 refreshProjects = projectsUnsubscribe = null;
                 bar.remove();
                 workPanel?.clear(message);
+                if (document.getElementById('project-trash')) renderProjectTrash([]);
                 container.replaceChildren();
             };
         }

@@ -369,6 +369,7 @@
             const clientName = formClientName || data.clientName || '';
             const clientEmail = formClientEmail || data.clientEmail || '';
             const existingProjectId = editingProjectId;
+            const currency = existingProjectId ? data.currency : document.getElementById('manual-currency')?.value;
             const messageId = data.messageId || data.sourceMessageId || pricingContextMessageId || null;
 
             if (!clientName) {
@@ -387,23 +388,20 @@
                         clientEmail: clientEmail,
                         projectName: draftName,
                         name: draftName,
-                        ...delivery, studio,
+                        ...delivery, studio, manual: true,
                         status: 'active',
                         workflowStage: 'lead',
                         requests: formRequests || data.description || '',
                         description: formRequests || data.description || '',
-                        country: data.country || (data.currency === 'EUR' ? 'MT' : 'TR'),
+                        country: data.country || (currency === 'EUR' ? 'MT' : 'TR'),
                         autoPipeline: false
                     };
                     projectSaveBusy = true;
                     projectId = await saveProjectToFirestore(draftData);
                     if (version !== projectModalVersion) return;
-                    if (!projectId) {
-                        systemAlert('SAVE NOT CONFIRMED', 'Check Projects before retrying.', 'alert-triangle');
-                        return;
-                    }
-                } catch {
-                    if (version === projectModalVersion) systemAlert('SAVE NOT CONFIRMED', 'Check Projects before retrying.', 'alert-triangle');
+                    if (!projectId) return;
+                } catch (error) {
+                    if (version === projectModalVersion) systemAlert('CHECK PROJECT', error.message, 'alert-triangle');
                     return;
                 } finally {
                     projectSaveBusy = false;
@@ -415,7 +413,7 @@
                 messageId: messageId,
                 clientName: clientName,
                 clientEmail: clientEmail,
-                country: data.country || (data.currency === 'EUR' ? 'MT' : 'TR'),
+                country: data.country || (currency === 'EUR' ? 'MT' : 'TR'),
                 hasSeo: data.hasSeo, isMultiLang: data.isMultiLang, hasGraphics: data.hasGraphics, hasUx: data.hasUx, hasCrm: data.hasCrm,
                 siteType: data.siteType,
                 designType: data.designType,

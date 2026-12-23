@@ -424,6 +424,7 @@
                     <button type="button" onclick="openProjectModal()" data-agency-action="primary"><i data-lucide="plus"></i>New project</button>
                 </div>
 
+                <button type="button" id="project-reminders" class="ops-reminder" hidden></button>
                 <details id="project-daily-work" class="mb-5 min-w-0 rounded-2xl border border-white/10 bg-white/5 p-4 space-y-3">
                     <summary data-daily-summary class="cursor-pointer text-sm font-bold text-taurusGold break-words">Daily work &amp; calendar</summary>
                     <div class="flex flex-wrap gap-2 justify-between items-center">
@@ -437,7 +438,7 @@
                     <div class="grid grid-cols-2 lg:grid-cols-4 gap-2">
                         <label data-list-filter class="min-w-0 text-xs text-gray-400">Due date
                             <select data-daily-date aria-label="Due date" class="block w-full min-w-0 mt-1 p-2 rounded-lg bg-black/30 border border-white/10 text-sm text-gray-200">
-                                <option value="all">All dates</option><option value="today">Today</option><option value="overdue">Overdue</option><option value="upcoming">Upcoming</option><option value="undated">No due date</option>
+                                <option value="all">All dates</option><option value="today">Today</option><option value="overdue">Overdue</option><option value="upcoming">Upcoming</option><option value="undated">No due date</option><option value="reminders">Overdue &amp; next 7 days</option>
                             </select>
                         </label>
                         <label data-calendar-filter hidden class="min-w-0 text-xs text-gray-400">Jump to date
@@ -475,6 +476,11 @@
                 </details>
 
                 <!-- Projects Grid -->
+                <details id="project-trash" class="ops-panel mb-4" hidden>
+                    <summary>Trash</summary>
+                    <p>These projects are excluded from daily work. Restore them to keep their original history and links.</p>
+                    <div></div>
+                </details>
                 <div id="projects-grid" data-agency-grid class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
                     <!-- Dynamic Project Cards -->
                 </div>
@@ -721,6 +727,10 @@
                     class="project-tab-btn focus:outline-none py-4 text-[10px] font-bold uppercase tracking-widest border-b-2 border-transparent text-gray-500 hover:text-white transition-all whitespace-nowrap">
                     Files
                 </button>
+                <button id="tab-btn-timeline" onclick="switchProjectTab('timeline')"
+                    class="project-tab-btn focus:outline-none py-4 text-[10px] font-bold uppercase tracking-widest border-b-2 border-transparent text-gray-500 hover:text-white transition-all whitespace-nowrap">
+                    Timeline
+                </button>
             </div>
 
             <!-- Scrollable Content -->
@@ -730,6 +740,14 @@
                 <div id="tab-overview" class="project-tab-content space-y-8 animate-fade-in">
                     <p id="p-source" class="text-xs text-gray-400 break-words empty:hidden"></p>
                     <form id="project-form" class="space-y-8">
+                        <div id="project-identity" class="ops-panel" hidden>
+                            <div class="ops-fields">
+                                <label>Client record<select id="manual-client" aria-label="Client record"></select></label>
+                                <label>Currency<select id="manual-currency" aria-label="Currency"><option value="">Choose currency</option><option>EUR</option><option>TRY</option></select></label>
+                                <label>Project template<select id="manual-template" aria-label="Project template"></select></label>
+                            </div>
+                            <p>Templates provide a starting brief and launch checks in Studio. No client message is sent.</p>
+                        </div>
                         <!-- Section 1: Basics -->
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
                             <div class="space-y-4">
@@ -819,6 +837,7 @@
 
                 <!-- TAB 1.5: BRIEF -->
                 <div id="tab-studio" class="project-tab-content hidden animate-fade-in">
+                    <details id="studio-launch" class="ops-panel mb-5"></details>
                     <div class="space-y-8">
                         <div class="space-y-4">
                             <h4 class="text-taurusGold text-[10px] font-black uppercase tracking-[0.2em] border-b border-white/5 pb-2">Brief</h4>
@@ -872,6 +891,7 @@
                 <!-- TAB 2: FINANCIALS -->
                 <div id="tab-financials" class="project-tab-content hidden animate-fade-in">
                     <div class="max-w-3xl mx-auto text-base">
+                        <section id="project-costs" class="ops-panel mb-5" hidden></section>
                         <div class="bg-white/5 rounded-2xl border border-white/10 overflow-hidden">
                             <div class="p-6 border-b border-white/10 bg-white/5 flex justify-between items-center">
                                 <h4 class="text-lg font-bold text-white">Cost Breakdown</h4>
@@ -903,8 +923,16 @@
                     </div>
                 </div>
 
+                <div id="tab-timeline" class="project-tab-content hidden animate-fade-in">
+                    <section class="ops-panel max-w-3xl mx-auto">
+                        <h4>Project timeline</h4>
+                        <p>Recorded activity, most recent first. Older projects may have partial history.</p>
+                        <ol id="project-timeline"></ol>
+                    </section>
+                </div>
                 <!-- TAB 4: DOCUMENTS -->
                 <div id="tab-documents" class="project-tab-content hidden animate-fade-in">
+                    <section id="project-backups" class="ops-panel mb-5" hidden></section>
                     <h4 class="text-white font-bold mb-6 flex items-center gap-2"><i data-lucide="files"
                             class="w-4 h-4 text-taurusGold"></i> Generated Assets</h4>
 
@@ -951,7 +979,7 @@
 
                 <button id="p-delete-btn" onclick="deleteProject()"
                     class="hidden md:order-first px-3 md:px-6 py-3 md:py-4 rounded-xl border border-red-500/20 bg-red-500/5 text-red-500 font-black text-[10px] uppercase tracking-widest hover:bg-red-500 hover:text-white transition-all flex items-center justify-center gap-2">
-                    <i data-lucide="trash-2" class="w-4 h-4"></i> Delete
+                    <i data-lucide="trash-2" class="w-4 h-4"></i> Move to trash
                 </button>
 
                 <div class="hidden md:block flex-1"></div>

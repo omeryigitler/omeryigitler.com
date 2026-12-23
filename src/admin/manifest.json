@@ -21,5 +21,7 @@
   "project-settlement.js",
   "project-maintenance.js",
   "project-support.js",
+  "project-operations.js",
+  "project-costs.js",
   "project-modal.js"
 ]

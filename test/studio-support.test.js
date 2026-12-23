@@ -260,7 +260,10 @@ test('support requests are excluded from customer PDF payloads and regular Studi
     const data = { breakdown: { finalTotal: 100 }, studio: {}, supportRequests: { a: { ...base, title: 'private work' } } };
     const workspace = app({ document, enqueuePdfJob: job => jobs.push(job), systemAlert() {},
         firebase: { firestore: { FieldValue: { serverTimestamp: () => 1 } } },
-        db: { collection: () => ({ doc: id => ({ update: async patch => { assert.equal(id, 'alpha'); patches.push(patch); } }) }) } });
+        db: { collection: () => ({ doc: id => ({ id }) }), runTransaction: work => work({
+            get: ref => ({ exists: ref.id === 'alpha', data: () => plain(data) }),
+            update: (ref, patch) => { assert.equal(ref.id, 'alpha'); patches.push(patch); }
+        }) } });
     workspace.setProject(data, 'alpha');
     workspace.generateProjectPDF('contract');
     assert.ok(!Object.hasOwn(jobs[0].request, 'supportRequests'));

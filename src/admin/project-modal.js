@@ -235,12 +235,29 @@
             currentProjectData = editingProjectId = null;
             pricingContextProjectId = pricingContextMessageId = null;
             document.getElementById('project-form')?.reset();
+            const identity = document.getElementById('project-identity');
+            if (identity) {
+                identity.hidden = true;
+                const client = document.getElementById('manual-client');
+                client.onchange = null;
+                client.replaceChildren();
+                client.parentElement.querySelector('[role="listbox"]')?.replaceChildren();
+                document.getElementById('p-client').readOnly = document.getElementById('p-email').readOnly = false;
+            }
+            for (const id of ['project-costs', 'project-backups']) {
+                const section = document.getElementById(id);
+                if (section) {
+                    section.hidden = true;
+                    section.dataset.dirty = section.dataset.busy = 'false';
+                }
+            }
             for (const id of ['studio-brief', 'studio-references', 'studio-sitemap', 'studio-notes']) {
                 const input = document.getElementById(id);
                 if (input) input.value = '';
             }
             for (const input of document.querySelectorAll?.('#tab-studio input[type="checkbox"]') || []) input.checked = false;
-            for (const id of ['studio-accounts', 'studio-maintenance', 'studio-support', 'roadmap-container',
+            for (const id of ['project-costs', 'project-backups', 'project-timeline', 'studio-launch',
+                'studio-accounts', 'studio-maintenance', 'studio-support', 'roadmap-container',
                 'finance-breakdown-list', 'finance-total-display', 'finance-currency', 'p-source', 'p-header-id',
                 'p-header-date', 'p-modal-title', 'spec-site-type', 'spec-design-type', 'spec-page-count', 'spec-delivery', 'spec-addons']) {
                 document.getElementById(id)?.replaceChildren?.();
@@ -282,6 +299,11 @@
                     if (version !== projectModalVersion) return;
                     if (!doc.exists) throw new Error('Project not found.');
                     const d = doc.data();
+                    if (d.trashedAt) {
+                        dismissProjectModal();
+                        systemAlert('PROJECT IN TRASH', 'Restore this project from Trash in Projects to open it again.', 'alert-triangle');
+                        return;
+                    }
 
                     // --- RACE CONDITION FIX ---
                     // If we just uploaded docs, Firestore reads might be stale. Use providedDocs override.
@@ -348,11 +370,14 @@
 
                     // --- POPULATE STUDIO TAB ---
                     const studio = d.studio || {};
+                    if (document.getElementById('studio-launch')) renderLaunchChecks(studio);
+                    if (document.getElementById('project-costs')) renderProjectCosts(currentProjectData);
+                    if (document.getElementById('project-backups')) renderProjectBackups(currentProjectData);
                     renderStudioAccounts(studio.accounts || {});
                     renderHandover(studio.handover || {});
                     renderStudioMaintenance(studio.maintenance);
                     renderStudioSupport(id, currentProjectData, initialSection === 'support' ? initialRecord : '');
-                    if (['roadmap', 'studio', 'financials'].includes(initialTab)) switchProjectTab(initialTab);
+                    if (['roadmap', 'studio', 'financials', 'documents', 'timeline'].includes(initialTab)) switchProjectTab(initialTab);
                     if (initialTab === 'roadmap' && ['delivery', 'review'].includes(initialSection)) {
                         const phase = initialSection === 'delivery' ? 'p_deploy' : initialRecord;
                         const heading = projectRoadmapPhases.some(item => item.id === phase) &&
@@ -497,6 +522,8 @@
                 }
             } else {
                 currentProjectData = {};
+                renderLaunchChecks();
+                void setupManualProject(version);
             }
             initialProjectInputs = projectInputValues();
             lucide.createIcons();
@@ -505,6 +532,7 @@
         function switchProjectTab(tabId) {
             currentTab = tabId;
             showSettlement();
+            if (tabId === 'timeline') renderProjectTimeline(currentProjectData);
 
             // Hide all content
             document.querySelectorAll('.project-tab-content').forEach(el => el.classList.add('hidden'));
@@ -675,7 +703,7 @@
                 const ref = db.collection('projects').doc(projectId);
                 const roadmap = await db.runTransaction(async tx => {
                     const snapshot = await tx.get(ref);
-                    if (!snapshot.exists) throw new Error('Project not found.');
+                    if (!snapshot.exists || snapshot.data().trashedAt) throw new Error('Project not found.');
                     const { roadmap = {}, status } = snapshot.data();
                     if (status === 'completed' && (action === 'request' ||
                         (action === 'revise' && phaseReviewStatus(roadmap?.[phaseId]) === 'approved'))) {
@@ -727,8 +755,8 @@
                 return;
             }
 
-            const { settlement, onboarding, roadmap, supportRequests, ...pdfProject } = currentProjectData;
-            const { accounts: privateInfrastructure, maintenance: privateMaintenance, ...pdfStudio } = pdfProject.studio || {};
+            const { settlement, onboarding, roadmap, supportRequests, expenses, operationLog, trashVersion, trashedAt, ...pdfProject } = currentProjectData;
+            const { accounts: privateInfrastructure, maintenance: privateMaintenance, launch, template, notes, ...pdfStudio } = pdfProject.studio || {};
             const request = {
                 ...pdfProject,
                 studio: pdfStudio,
@@ -770,8 +798,9 @@
             const version = projectModalVersion;
             const request = document.getElementById('studio-support')?.requestState?.();
             const payment = document.getElementById('project-settlement')?.dataset;
-            if (projectSaveBusy || request === 'busy' || payment?.busy === 'true') return;
-            if ((request === 'dirty' || payment?.dirty === 'true' || projectChangedFields().length) &&
+            const costs = document.getElementById('project-costs')?.dataset;
+            if (projectSaveBusy || request === 'busy' || payment?.busy === 'true' || costs?.busy === 'true') return;
+            if ((request === 'dirty' || payment?.dirty === 'true' || costs?.dirty === 'true' || projectChangedFields().length) &&
                 !await systemConfirm('DISCARD EDITS', 'Close this project and discard unsaved changes?', 'alert-triangle')) return;
             if (version === projectModalVersion) dismissProjectModal();
         }
@@ -787,6 +816,13 @@
                 document.getElementById('support-save')?.focus();
                 if (state === 'dirty') systemAlert('SAVE REQUEST FIRST',
                     'Save the support request or discard its edits before continuing.', 'alert-triangle');
+                return false;
+            }
+            const costs = document.getElementById('project-costs');
+            if (costs?.dataset.busy === 'true' || costs?.dataset.dirty === 'true') {
+                switchProjectTab('financials');
+                costs.querySelector('[data-add-cost]').focus();
+                systemAlert('RECORD COST FIRST', 'Record or discard the cost before continuing.', 'alert-triangle');
                 return false;
             }
             const payment = document.getElementById('project-settlement');
@@ -815,6 +851,7 @@
             const brief = document.getElementById('studio-brief')?.value || '';
             return {
                 ...currentProjectData.studio,
+                ...(document.getElementById('studio-launch') ? readLaunchChecks() : {}),
                 handover: readHandover(currentProjectData?.studio?.handover),
                 accounts,
                 ...(maintenance === undefined ? {} : { maintenance }),
@@ -833,6 +870,61 @@
                     video: document.getElementById('studio-asset-video')?.checked || false
                 }
             };
+        }
+
+        // Merge only the sections the operator actually edited with the latest
+        // snapshot. A concurrent change to the same field must be reviewed.
+        function mergeProjectEdit(original, fresh, patch, changed, at) {
+            const conflict = () => { throw Object.assign(new Error('This project changed in another session.'), { code: 'stale-project' }); };
+            if ((original.trashVersion || 0) !== (fresh.trashVersion || 0)) conflict();
+            const same = (left, right) => {
+                if (left === right) return true;
+                if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false;
+                if (typeof left.isEqual === 'function') return left.isEqual(right);
+                return Object.keys(left).length === Object.keys(right).length &&
+                    Object.keys(left).every(key => Object.hasOwn(right, key) && same(left[key], right[key]));
+            };
+            const check = (before, latest, value) => {
+                if (!same(before, latest) && !same(latest, value)) conflict();
+            };
+            const update = { ...patch };
+            for (const key of Object.keys(patch)) {
+                if (!['studio', 'lastUpdated', 'timestamp'].includes(key)) check(original[key], fresh[key], patch[key]);
+            }
+            if ('dueDate' in patch) check(projectDeliveryOn(original), projectDeliveryOn(fresh), patch.dueDate || '');
+            if (patch.studio) {
+                const before = original.studio || {}, latest = fresh.studio || {};
+                const merged = { ...latest };
+                const fields = new Set(changed);
+                const edited = field => !changed.length || fields.has(field);
+                for (const [section, value] of Object.entries(patch.studio)) {
+                    if (['accounts', 'assets', 'handover', 'launch'].includes(section)) {
+                        for (const [key, next] of Object.entries(value || {})) {
+                            let include;
+                            if (section === 'accounts') include = !changed.length || changed.some(id =>
+                                id.startsWith('studio-') && id.endsWith('-' + key));
+                            else if (section === 'assets') include = edited('studio-asset-' + (key === 'brandbook' ? 'brand' : key));
+                            else include = edited(section + '-' + key);
+                            // Unset launch checks render exactly like unchecked ones.
+                            const prior = section === 'launch' ? before.launch?.[key] === true : before[section]?.[key];
+                            const current = section === 'launch' ? latest.launch?.[key] === true : latest[section]?.[key];
+                            if (!include || same(prior, next)) continue;
+                            check(prior, current, next);
+                            merged[section] = { ...merged[section], [key]: next };
+                        }
+                    } else {
+                        const include = section === 'maintenance' ? !changed.length || changed.some(id => id.startsWith('maintenance-')) :
+                            ['goals','audience','tone','keywords','content'].includes(section) ? edited('studio-brief') : edited('studio-' + section);
+                        if (!include || same(before[section], value)) continue;
+                        check(before[section], latest[section], value);
+                        merged[section] = value;
+                    }
+                }
+                update.studio = merged;
+            }
+            const type = patch.status === 'completed' ? 'archive' : patch.status && fresh.status === 'completed' ? 'reopen' : 'edit';
+            update.operationLog = [...(fresh.operationLog || []), { type, at }].slice(-150);
+            return update;
         }
 
         async function saveProject() {
@@ -858,17 +950,17 @@
             const version = projectModalVersion;
             projectSaveBusy = true;
             try {
-                if (targetId && data.status === 'completed') {
-                    if (!await saveCompletedProject(targetId, data)) return;
-                } else if (targetId) {
-                    await db.collection('projects').doc(targetId).update(data);
-                } else {
-                    if (!await saveProjectToFirestore(data)) throw new Error('Project save failed.');
-                }
+                if (targetId) {
+                    const original = currentProjectData, at = new Date().toISOString();
+                    const saved = await commitProjectPatch(targetId, data, fresh => mergeProjectEdit(original, fresh, data, fields, at));
+                    if (!saved) return;
+                } else if (!await saveProjectToFirestore({ ...data, manual: true })) return;
                 if (version === projectModalVersion) dismissProjectModal();
-            } catch {
-                if (version === projectModalVersion)
-                    systemAlert('SAVE NOT CONFIRMED', 'Reopen this project to check its saved state before retrying.', 'alert-triangle');
+            } catch (error) {
+                if (version !== projectModalVersion) return;
+                if (error.code === 'stale-project')
+                    systemAlert('PROJECT CHANGED', 'The same details changed in another session. Copy your edits and reopen this project before retrying.', 'alert-triangle');
+                else systemAlert('SAVE NOT CONFIRMED', targetId ? 'Reopen this project to check its saved state before retrying.' : error.message, 'alert-triangle');
             } finally {
                 projectSaveBusy = false;
             }
@@ -878,14 +970,15 @@
             if (!editingProjectId || !projectFormReady()) return;
             const id = editingProjectId;
             const version = projectModalVersion;
-            const confirmed = await systemConfirm('DELETE PROJECT', 'Are you sure you want to delete this project? All of its data will be removed.', 'alert-triangle');
+            const trashVersion = currentProjectData.trashVersion || 0;
+            const confirmed = await systemConfirm('MOVE TO TRASH', 'Hide this project and discard unsaved edits? Its history and links will be kept. Any active brief link will be revoked.', 'alert-triangle');
             if (!confirmed || version !== projectModalVersion || id !== editingProjectId) return;
             try {
-                await db.collection('projects').doc(id).delete();
+                await projectOperation('trash', { projectId: id, version: trashVersion });
                 if (version === projectModalVersion) dismissProjectModal();
             } catch {
                 if (version === projectModalVersion)
-                    systemAlert('DELETE NOT CONFIRMED', 'Reopen Projects to check the saved state.', 'alert-triangle');
+                    systemAlert('MOVE NOT CONFIRMED', 'Reopen Projects to check the saved state.', 'alert-triangle');
             }
         }
 

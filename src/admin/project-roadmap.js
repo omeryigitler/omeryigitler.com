@@ -44,15 +44,16 @@
         }
 
         // Final approval and manual archiving must check the latest review, even across tabs.
-        async function saveCompletedProject(projectId, patch) {
+        async function commitProjectPatch(projectId, patch, merge) {
             const ref = db.collection('projects').doc(projectId);
             const saved = await db.runTransaction(async tx => {
                 const snapshot = await tx.get(ref);
                 if (!snapshot.exists) throw new Error('Project not found.');
                 const project = snapshot.data();
-                if (roadmapCompletionBlocked(project.roadmap, 'p_deploy')) return false;
+                if (project.trashedAt) throw new Error('Project is in Trash.');
+                if (patch.status === 'completed' && roadmapCompletionBlocked(project.roadmap, 'p_deploy')) return false;
                 if (patch.finalApproved && project.finalApproved && project.status === 'completed') return true;
-                tx.update(ref, patch);
+                tx.update(ref, merge ? merge(project) : patch);
                 return true;
             });
             if (!saved) systemAlert('CLIENT REVIEW OPEN',

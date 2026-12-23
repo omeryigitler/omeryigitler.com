@@ -134,7 +134,37 @@ support request. The calendar never creates tasks or sends reminders.
   payments. Finish or discard these edits before saving the general form or
   opening Pricing. The original maintenance follow-up stays in Maintenance.
 
+## Project operations
+
+Select an existing client or choose **Create a new client** in **New project**.
+Choose the recording currency. The optional landing page, corporate, shop and
+custom templates start a brief and add one project-specific launch check.
+**Studio** keeps pre-launch checks separate from client handover. Use **Save
+Changes** for both. If the same field changed in another session, copy your
+edits and reopen the project to reconcile the two versions.
+
+**Reminders** shows overdue work, today's work and the next seven days across
+the accessible projects, including archived projects with active obligations.
+It only filters the existing queue. **Timeline** combines recorded workflow,
+review, support, finance and project events. Undated legacy receipts have no
+invented timestamp.
+
+Under **Financials**, enter a payment amount to add to the previous total or
+edit the cumulative total directly. Save the difference as a deposit, interim
+payment, final payment or correction. Use **Correction** to reduce a total.
+**Project profitability** subtracts recorded costs from the agreed fee and
+receipts separately. Voiding a cost keeps its history. No charges, renewals,
+currency conversions or outbound notifications run as part of these records.
+
+**Documents** lists the twelve most recent private backups for this project.
+Restoring saves the current version first and restores the title, description,
+delivery date and Studio details. Client links, review history, separate support
+tickets, costs and payments are kept. JSON exports contain private information
+and are for offline reference only. **Trash** preserves project links and history.
+Restoring a project leaves any revoked brief invitation inactive.
+
 For local browser verification, build the admin bundle and CSS, then run
 `node scripts/check-studio-daily-browser.js`. It loads the compiled script in
-Chromium with two synthetic projects, local controls and no external network
-access. Firestore rules require separate emulator verification.
+Chromium with synthetic projects, local controls and the project and payment
+handlers backed by an in-memory fixture. External requests are blocked.
+Firestore rules require separate emulator verification.

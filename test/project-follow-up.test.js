@@ -52,7 +52,8 @@ test('queue, search and snapshot updates share one subscription and keep brief a
         before(bar) { this.bar = bar; }, querySelectorAll() { return this.children; }, setAttribute() {} });
     const grid = element();
     const app = workspace({
-        document: { createElement: element, getElementById: id => id === 'projects-grid' ? grid : id === 'project-queues' ? grid.bar : element() },
+        document: { createElement: element, getElementById: id => id === 'projects-grid' ? grid :
+            id === 'project-queues' ? grid.bar : id === 'project-trash' ? null : element() },
         setTimeout() {}, clearTimeout() {},
         db: { collection: () => ({ onSnapshot(fn) { subscriptions++; push = fn; return () => {}; } }) }
     });

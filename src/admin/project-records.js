@@ -42,6 +42,7 @@
          */
         async function saveProjectToFirestore(projectData) {
             if (!db) return null;
+            if (projectData.manual) return createManualProject(projectData);
 
             try {
                 // Get or create client

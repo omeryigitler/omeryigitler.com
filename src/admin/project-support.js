@@ -130,7 +130,7 @@
             const at = new Date().toISOString();
             return db.runTransaction(async tx => {
                 const snapshot = await tx.get(ref);
-                if (!snapshot.exists) throw new Error('Project not found.');
+                if (!snapshot.exists || snapshot.data().trashedAt) throw new Error('Project not found.');
                 const result = changeSupportRequests(snapshot.data().supportRequests, id, expectedVersion, input, at);
                 if (result.changed) tx.update(ref, { supportRequests: result.records });
                 return result;

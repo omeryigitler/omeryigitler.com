@@ -45,7 +45,7 @@
 
             try {
                 const at = firebase.firestore.FieldValue.serverTimestamp();
-                const saved = await saveCompletedProject(projectId, {
+                const saved = await commitProjectPatch(projectId, {
                     finalApproved: true,
                     approvedAt: at,
                     lastUpdated: at,

@@ -96,13 +96,62 @@
                 panel.querySelector('[data-fields]').append(label);
             }
 
+            const ledger = document.createElement('div');
+            ledger.className = 'ops-ledger';
+            ledger.innerHTML = `
+                <h5>Payment history</h5>
+                <div data-payments class="ops-rows"></div>
+                <div class="ops-fields">
+                    <label>Payment type<select id="payment-kind">
+                        <option value="payment">Payment</option><option value="deposit">Deposit</option>
+                        <option value="interim">Interim</option><option value="final">Final</option>
+                        <option value="correction">Correction</option>
+                    </select></label>
+                    <label>Payment date<input id="payment-date" type="date"></label>
+                    <label>Amount to add<input id="payment-add" inputmode="decimal" placeholder="0.00"></label>
+                </div>
+                <p class="text-xs text-gray-400">Add an amount or edit the received total above. Saving records only the difference. For a reduction, use Correction and edit the total.</p>`;
+            panel.querySelector('[data-fields]').after?.(ledger);
+            const kind = ledger.querySelector('#payment-kind');
+            const paidOn = ledger.querySelector('#payment-date');
+            const extra = ledger.querySelector('#payment-add');
+            const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Malta' }).format(new Date());
+            function refreshLedger() {
+                const list = ledger.querySelector('[data-payments]');
+                list.textContent = '';
+                const payments = record?.payments || (record?.received ? [{ kind: 'opening', amount: record.received }] : []);
+                if (!payments.length) list.textContent = 'No payments recorded.';
+                for (const payment of payments.slice().reverse()) {
+                    const row = document.createElement('p');
+                    const label = payment.kind === 'opening' ? 'Existing balance received' : payment.kind;
+                    row.textContent = [payment.date, label, settlementMoney(payment.amount, currency)].filter(Boolean).join(' · ');
+                    list.append(row);
+                }
+                paidOn.value = paidOn.max = today;
+                kind.value = 'payment';
+                extra.value = '';
+            }
+            refreshLedger();
+            extra.oninput = () => {
+                try {
+                    const amount = extra.value.trim() ? settlementAmount(extra.value) : 0;
+                    fields.received.value = (((record?.received || 0) + amount) / 100).toFixed(2);
+                } catch { fields.received.value = ''; }
+            };
+            fields.received.oninput = () => { extra.value = ''; };
+
             function read() {
                 const total = settlementAmount(fields.total.value);
                 const deposit = settlementAmount(fields.deposit.value);
                 const received = settlementAmount(fields.received.value);
                 if (!total || Math.max(deposit, received) > total)
                     throw new Error('Enter a positive fee covering both the deposit and the amount received.');
+                if ([fields.signedOn, fields.dueOn, paidOn].some(input => input.validity?.badInput))
+                    throw new Error('Enter valid calendar dates.');
+                if (received !== (record?.received || 0) && (!paidOn.value || paidOn.value > today))
+                    throw new Error('Enter the actual payment date.');
                 return { projectId, currency, version: record?.version || 0, total, deposit, received,
+                    paymentKind: kind.value, paymentOn: paidOn.value,
                     signedOn: fields.signedOn.value, dueOn: fields.dueOn.value };
             }
             function preview() {
@@ -124,9 +173,16 @@
                 preview();
             };
             save.onclick = async () => {
+                const costs = document.getElementById('project-costs')?.dataset;
+                if (costs?.dirty === 'true' || costs?.busy === 'true') {
+                    notice.textContent = 'Finish or discard the pending cost before saving payments.';
+                    return;
+                }
                 let values;
                 try { values = read(); } catch (error) { notice.textContent = error.message; return; }
+                if (panel.dataset.busy === 'true') return;
                 reset.disabled = save.disabled = true;
+                ledger.inert = true;
                 panel.dataset.busy = 'true';
                 Object.values(fields).forEach(input => { input.disabled = true; });
                 try {
@@ -146,12 +202,15 @@
                     }
                     if (!panel.isConnected) return;
                     record = data.settlement = result.settlement;
+                    refreshLedger();
+                    if (document.getElementById('project-costs')?.dataset.dirty === 'false') renderProjectCosts(data);
                     reset.hidden = true;
                     panel.dataset.dirty = 'false';
                     notice.textContent = 'Payment record saved.';
                 } catch {
                     notice.textContent = 'Save unconfirmed. Reopen this project to check the record.';
                 } finally {
+                    ledger.inert = false;
                     reset.disabled = save.disabled = false;
                     panel.dataset.busy = 'false';
                     Object.values(fields).forEach(input => { input.disabled = false; });
