@@ -5,16 +5,29 @@ const fs = require('node:fs');
 const { applyOriginPolicy, verifySession } = require('../lib/studio-access');
 
 function bridge(referrer = 'https://start.omeryigitler.com/', search = '?embed=agency&view=projects') {
-  const events = {}, calls = [], sent = [], classes = [];
+  const events = {}, calls = [], sent = [], classes = [], calendars = [];
   const parent = { postMessage: (data, origin) => sent.push({ data, origin }) };
-  const window = { addEventListener: (name, fn) => { events[name] = fn; } };
+  const window = { addEventListener: (name, fn) => { events[name] = fn; }, enableTaurusDates: origin => calendars.push(origin) };
   vm.runInNewContext(fs.readFileSync('public/assets/js/start-agency-bridge.js', 'utf8'), {
     parent, window, URL, URLSearchParams, location: { search },
     document: { referrer, documentElement: { classList: { add: name => classes.push(name) } }, addEventListener() {} },
     switchTab: view => calls.push(view)
   });
-  return { events, calls, sent, classes, parent };
+  return { events, calls, sent, classes, parent, calendars };
 }
+test('calendar requires the verified parent, admin readiness and an explicit capability', () => {
+  const b = bridge(), origin = 'https://start.omeryigitler.com';
+  const message = { origin, source: b.parent, data: { type: 'taurus:agency:navigate', view: 'projects', datePicker: true } };
+  b.events.message(message);
+  b.events['taurus:admin-ready']();
+  b.events.message({ ...message, source: {} });
+  b.events.message({ ...message, origin: 'https://untrusted.example' });
+  b.events.message({ ...message, data: { ...message.data, datePicker: false } });
+  b.events.message({ ...message, data: { ...message.data, view: 'other' } });
+  assert.deepEqual(b.calendars, []);
+  b.events.message(message);
+  assert.deepEqual(b.calendars, [origin]);
+});
 test('only the Startpage can activate embedded navigation; readiness follows admin authentication', () => {
   assert.equal(bridge('https://untrusted.example/').classes.length, 0);
   const b = bridge();

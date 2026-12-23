@@ -36,7 +36,8 @@
 .start-agency-embed [class*="bg-zinc-900"],
 .start-agency-embed [class*="bg-slate-900"] { background-color: var(--agency-surface); }
 .start-agency-embed .glass-panel, .start-agency-embed .content-view { border-color: var(--agency-line); }
-.start-agency-embed * { scrollbar-width: thin; scrollbar-color: #665918 var(--agency-bg); }
+.start-agency-embed, .start-agency-embed * { scrollbar-width: none; scrollbar-gutter: auto; }
+.start-agency-embed::-webkit-scrollbar, .start-agency-embed *::-webkit-scrollbar { display: none; width: 0; height: 0; }
 
 /* One collection layout for Projects, Clients, Proposals and Inbox. */
 .start-agency-embed [data-agency-collection] { animation: none; }

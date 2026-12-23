@@ -1,4 +1,4 @@
-/* The Startpage shell controls navigation only. Credentials never cross this bridge. */
+/* The Startpage shell controls navigation and the shared date dialog. Credentials never cross this bridge. */
 (() => {
     'use strict';
     const ORIGIN = 'https://start.omeryigitler.com';
@@ -32,7 +32,9 @@
     };
     window.addEventListener('message', event => {
         if (event.origin !== ORIGIN || event.source !== parent) return;
-        if (event.data?.type === 'taurus:agency:navigate') navigate(event.data.view);
+        if (event.data?.type !== 'taurus:agency:navigate' || !views.has(event.data.view)) return;
+        if (authenticated && event.data.datePicker === true) window.enableTaurusDates?.(ORIGIN);
+        navigate(event.data.view);
     });
     window.addEventListener('taurus:admin-ready', () => {
         authenticated = true;
