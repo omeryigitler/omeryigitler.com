@@ -332,3 +332,102 @@
             opacity: 0.5;
         }
         #admin-main > * { position: relative; z-index: 2; }
+
+        /* Daily work and deadline calendar, including the embedded Agency view. */
+        #project-daily-work [data-agency-filters="work-view"] button {
+            padding: 8px 16px;
+            border-radius: 7px;
+            font-size: 13px;
+        }
+        #project-daily-work [data-work-view][aria-pressed="true"] { background: #FFD700; color: #141308; }
+        #project-daily-work [data-calendar-jump] { color-scheme: dark; min-height: 42px; margin-top: 0; font-size: 13px; }
+        #project-daily-work button:focus-visible, #project-daily-work select:focus-visible,
+        #project-daily-work input:focus-visible { outline: 2px solid #FFD700; outline-offset: -2px; }
+        [data-work-calendar] [data-calendar-action] { min-height: 36px; }
+        [data-calendar-navigation] > button {
+            border-radius: 8px;
+            min-width: 38px;
+            padding: 0 12px;
+            font-weight: 600;
+            background: #ffffff09;
+            border: 1px solid #ffffff1f;
+        }
+        [data-work-calendar] [data-calendar-action="today"] { font-size: 13px; }
+        [data-work-calendar] [data-calendar-action]:disabled { opacity: .4; }
+        [data-calendar-grid] {
+            display: grid;
+            grid-template-columns: repeat(7, minmax(0, 1fr));
+            gap: 5px;
+            font-variant-numeric: tabular-nums;
+        }
+        [data-calendar-grid] > span { text-align: center; color: #b7b7ae; font-size: 12px; }
+        [data-calendar-day] {
+            min-height: 62px;
+            display: grid;
+            grid-template-columns: 1fr auto;
+            grid-template-rows: auto 1fr;
+            align-items: center;
+            text-align: left;
+            padding: 8px;
+            border-radius: 9px;
+            color: #d6d4c9;
+            background: #ffffff03;
+            border: 1px solid #ffffff12;
+            font-size: 13px;
+        }
+        [data-calendar-day] strong { font-size: 12px; color: #FFD700; }
+        [data-calendar-day][data-past] strong { color: #f7a296; }
+        [data-calendar-day] small {
+            grid-column: 1 / -1;
+            white-space: nowrap;
+            text-overflow: ellipsis;
+            overflow: hidden;
+            font-size: 11px;
+            color: #c9c8bf;
+        }
+        [data-calendar-day][aria-current="date"] { border-color: #FFD70095; color: #FFD700; }
+        [data-calendar-day]:hover { background: #ffffff0c; }
+        [data-calendar-day][aria-pressed="true"] { border-color: #FFD700; background: #FFD70018; }
+        [data-daily-task], #project-daily-work .taurus-select button { overflow-wrap: anywhere; }
+        @media (max-width: 800px) {
+            [data-calendar-grid] { gap: 3px; }
+            [data-calendar-day] { grid-template-columns: 1fr; min-height: 46px; text-align: center; padding: 3px 0; }
+            [data-calendar-day] small { display: none; }
+            [data-calendar-day] strong { line-height: 1.15; font-size: 11px; }
+            [data-work-calendar] [data-calendar-range] { flex-basis: 100%; }
+        }
+
+        /* Project tools follow the private workspace palette and controls. */
+        .ops-panel, .ops-reminder {
+            min-width: 0; overflow-wrap: anywhere; color: #e6e5df; background: #ffffff07;
+            border: 1px solid #ffffff1a; border-radius: 16px; padding: 18px; font-size: 14px;
+        }
+        .ops-panel[hidden], .ops-reminder[hidden] { display: none; }
+        .ops-panel > * + *, .ops-ledger > * + * { margin-top: 12px; }
+        .ops-panel summary, .ops-reminder { cursor: pointer; color: #ffd700; font-weight: 650; }
+        .ops-reminder { width: 100%; padding: 12px 16px; text-align: left; background: #ffd7000a; border-color: #ffd70038; margin-bottom: 12px; }
+        .ops-panel h4, .ops-ledger h5 { color: #fff; font-size: 16px; font-weight: 700; }
+        .ops-panel > p, .ops-rows, .ops-panel label, .ops-ledger label { font-size: 13px; color: #b6b5b1; min-width: 0; }
+        .ops-fields, .ops-totals, .ops-checks { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,180px),1fr)); gap: 12px; }
+        .ops-panel input:not([type=checkbox]), .ops-ledger input, .ops-fields select:not(.taurus-source-select) {
+            width: 100%; min-width: 0; font-size: 15px; color: white; border-radius: 10px;
+            padding: 10px; background: #10100d; border: 1px solid #ffffff24;
+        }
+        .ops-fields .taurus-select, .ops-fields input, .ops-panel label > input:not([type=checkbox]) { margin-top: 6px; }
+        .ops-fields .taurus-select-trigger { overflow-wrap: anywhere; white-space: normal; }
+        .ops-checks label { display: flex; align-items: flex-start; gap: 10px; padding: 8px; }
+        .ops-checks input { margin-top: 3px; flex: none; accent-color: #ffd700; }
+        .ops-actions, .ops-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+        .ops-actions button, .ops-row button {
+            padding: 10px 14px; color: #ffd700; border: 1px solid #ffd70040; border-radius: 10px; font-size: 13px;
+        }
+        .ops-row { padding: 10px 0; justify-content: space-between; border-bottom: 1px solid #ffffff12; }
+        .ops-row span { flex: 1 1 150px; min-width: 0; }
+        .ops-actions button:hover, .ops-row button:hover, .ops-reminder:hover { background: #ffd70015; }
+        .ops-totals > div { background: #ffffff08; border-radius: 10px; padding: 12px; color: #b6b5b1; font-size: 12px; }
+        .ops-totals strong { color: #fff; display: block; font-size: 18px; margin-top: 6px; font-variant-numeric: tabular-nums; }
+        #project-timeline li { position: relative; border-left: 1px solid #ffffff25; padding: 6px 0 16px 18px; margin-left: 5px; }
+        #project-timeline li::before { content: ''; position: absolute; background: #ffd700; border-radius: 50%; left: -4px; top: 11px; height: 7px; width: 7px; }
+        #project-timeline time { display: block; color: #a7a69d; font-size: 12px; }
+        .ops-rows { max-height: 180px; overflow-y: auto; }
+        .ops-rows p { margin: 6px 0; }

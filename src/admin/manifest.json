@@ -10,9 +10,18 @@
   "quote-records.js",
   "project-records.js",
   "inbox.js",
+  "project-intake.js",
   "quotes.js",
   "clients.js",
+  "project-roadmap.js",
+  "project-calendar.js",
   "projects.js",
   "visitors.js",
+  "project-onboarding.js",
+  "project-settlement.js",
+  "project-maintenance.js",
+  "project-support.js",
+  "project-operations.js",
+  "project-costs.js",
   "project-modal.js"
 ]

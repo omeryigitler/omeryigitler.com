@@ -102,3 +102,13 @@ test("loads without Firebase credentials so Preview can return a structured resp
   assert.equal(typeof contact, "function");
   assert.equal(typeof contact._test.verifyTurnstile, "function");
 });
+
+test("Agency scope excludes missing and invalid fields without changing notification defaults", () => {
+  const input = { siteType: "PROMO", pageCount: "4", designType: "other", features: ["seo", "other"] };
+  const config = sanitizeConfig(input);
+  const scope = contact._test.submittedScope(input, config);
+  assert.deepEqual(scope, { siteType: "PROMO", pageCount: 4, features: ["seo"], addons: [] });
+  assert.equal(config.country, "TR");
+  assert.equal(contact._test.submittedScope(null, null), null);
+  assert.equal(contact._test.submittedScope({}, sanitizeConfig({})).pageCount, undefined);
+});

@@ -34,25 +34,6 @@
 
                     messagesMap[id] = data;
 
-                    // AUTO-CREATE CLIENT from message if not already linked
-                    if (data.email && !data.clientId) {
-                        getOrCreateClient(data.email, data.name).then(client => {
-                            if (client) {
-                                // Link client to message
-                                db.collection('messages').doc(id).update({
-                                    clientId: client.id
-                                });
-                                // Update client stats
-                                updateClientStats(client.id, 'message', id);
-                            }
-                        }).catch(err => console.error('Error linking client:', err));
-                    }
-
-                    // AUTO PIPELINE: Create dossier + auto quote
-                    if (AUTO_PIPELINE_ENABLED) {
-                        autoCreateDossierFromMessage(id, data);
-                    }
-
                     const isNew = data.status === 'new';
                     const date = data.timestamp ? new Date(data.timestamp.seconds * 1000).toLocaleDateString() : 'N/A';
 
@@ -134,7 +115,7 @@
 
                             <div class="pt-4 border-t border-white/5 flex items-center justify-between" onclick="event.stopPropagation()">
                                 <div class="flex items-center gap-1">
-                                    <button onclick="convertMessageToProject('${id}')" class="p-3 rounded-xl bg-taurusGold/10 text-taurusGold border border-taurusGold/20"><i data-lucide="briefcase" class="w-4 h-4"></i></button>
+                                    <button aria-label="Review project" onclick="openMessageModal('${id}')" class="p-3 rounded-xl bg-taurusGold/10 text-taurusGold border border-taurusGold/20"><i data-lucide="briefcase" class="w-4 h-4"></i></button>
                                     <button onclick="toggleMessageStatus('${id}', '${data.status}')" class="p-3 rounded-xl bg-white/5 text-gray-400 border border-white/5"><i data-lucide="${isNew ? 'mail-open' : 'mail'}" class="w-4 h-4"></i></button>
                                 </div>
                                 <button onclick="deleteMessage('${id}')" class="p-3 rounded-xl bg-red-500/10 text-red-500 border border-red-500/20"><i data-lucide="trash-2" class="w-4 h-4"></i></button>

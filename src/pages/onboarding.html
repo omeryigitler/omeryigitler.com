@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Project brief · Ömer Yiğitler</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101010;color:#faf8f3;font:16px/1.55 Manrope,system-ui,sans-serif}
+main{width:min(92%,620px);margin:clamp(28px,9vh,100px) auto}
+header,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{color:#eac65c;font-size:12px;letter-spacing:.13em;text-transform:uppercase}
+progress{width:100%;height:4px;accent-color:#eac65c;margin:24px 0}
+h1{font-size:clamp(30px,6vw,48px);letter-spacing:-.045em;line-height:1.15;margin:12px 0 24px}
+p,dt{color:#bcbab6;font-size:14px}
+label,dt{display:block;margin-top:22px}
+input,textarea,select,button{font:inherit;border:1px solid #444;border-radius:12px;padding:13px 15px;background:#1a1a1a;color:inherit}
+input,textarea,select{display:block;width:100%;margin-top:7px}
+textarea{resize:vertical;min-height:110px}
+button{cursor:pointer;min-height:48px}
+button:last-child{margin-left:auto;background:#edca62;color:#111;font-weight:650}
+button:disabled{opacity:.55}
+:focus-visible{outline:2px solid #edca62;outline-offset:3px}
+footer{margin-top:26px}
+dd{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+[hidden]{display:none}
+</style>
+<script defer src="/assets/js/onboarding.js"></script>
+</head>
+<body><main>
+<header><strong>Ömer Yiğitler</strong><span>Project brief</span></header>
+<p id="notice" role="status">Checking your invitation…</p>
+<form hidden autocomplete="off" novalidate>
+<progress max="5" value="1" aria-label="Brief progress"></progress>
+<p id="step"></p>
+<section>
+<h1 tabindex="-1">Your business</h1>
+<label>Business name<input name="business" required maxlength="120" autocomplete="organization"></label>
+<label>Project contact email<input name="email" type="email" required maxlength="254" autocomplete="email"></label>
+<p>Use an address you control for project updates and account invitations.</p>
+</section>
+<section hidden>
+<h1 tabindex="-1">Your visual identity</h1>
+<label>Style and brand guidelines (optional)<textarea name="brand" maxlength="800" placeholder="Colours, typography, examples you like…"></textarea></label>
+<label>Shared folder link (optional)<input name="assets" type="url" pattern="https://.+" maxlength="500" placeholder="https://…"></label>
+<p>Share a folder with your logo, photos and copy. Give the studio view access.</p>
+</section>
+<section hidden>
+<h1 tabindex="-1">Your website</h1>
+<label>What should visitors be able to do?<textarea name="goals" required maxlength="1500" placeholder="Who is the site for? What should they do first?"></textarea></label>
+<label>Pages and features (optional)<textarea name="pages" maxlength="800"></textarea></label>
+</section>
+<section hidden>
+<h1 tabindex="-1">Domain and hosting</h1>
+<label>Existing or preferred domain (optional)<input name="domain" maxlength="253" placeholder="example.com"></label>
+<label>Hosting preference<select name="hosting"><option>Discuss with studio</option><option>Client account</option><option>Studio managed</option></select></label>
+<p>Keep your domain in your business account. We’ll arrange access by invitation.</p>
+</section>
+<section hidden>
+<h1 tabindex="-1">Review your brief</h1>
+<p>Use Back to edit. This link closes after one successful submission.</p>
+<dl></dl>
+</section>
+<p>Never include passwords, API keys or recovery codes. Finish in this tab. Reloading clears your answers.</p>
+<p role="alert"></p>
+<footer><button type="button" hidden>Back</button><button type="submit">Continue</button></footer>
+</form>
+</main></body></html>

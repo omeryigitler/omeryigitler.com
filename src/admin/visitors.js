@@ -317,22 +317,6 @@
             });
         }
 
-        function startAutoPipelineListener() {
-            if (!AUTO_PIPELINE_ENABLED || autoPipelineUnsubscribe || !db) return;
-            autoPipelineUnsubscribe = db.collection('messages')
-                .orderBy('timestamp', 'desc')
-                .limit(50)
-                .onSnapshot(snapshot => {
-                    snapshot.forEach(doc => {
-                        const data = doc.data();
-                        if (isSystemMessage(data)) return;
-                        autoCreateDossierFromMessage(doc.id, data);
-                    });
-                }, error => {
-                    console.error("Auto Pipeline Listener Error:", error);
-                });
-        }
-
         async function loadViewStats() {
             if (!db) return;
             try {
@@ -364,133 +348,19 @@
             el.innerText = el.innerText === 'Supervisor' ? 'Admin' : 'Supervisor';
         }
 
-        function openMessageModal(id) {
-            currentOpenedMessageId = id;
-            const data = messagesMap[id];
-            if (!data) return;
-
-            // Mark as READ immediately
-            if (data.status === 'new') toggleMessageStatus(id, 'new');
-
-            document.getElementById('modal-name').innerText = data.name || 'Unknown Entity';
-            document.getElementById('modal-email').innerText = data.email || 'No address';
-            document.getElementById('modal-date').innerText = data.timestamp ? new Date(data.timestamp.seconds * 1000).toLocaleString() : 'N/A';
-            document.getElementById('message-detail-content').innerText = data.message || 'Transmission empty.';
-            document.getElementById('message-modal').classList.remove('hidden');
-        }
-
-        function closeMessageModal() {
-            document.getElementById('message-modal').classList.add('hidden');
-        }
-
-        function convertMessageToProject(id) {
-            closeMessageModal();
-            const data = messagesMap[id];
-            if (!data) return;
-            switchTab('projects');
-            // Pass data object to modal instead of filling after form.reset()
-            openProjectModalWithData({
-                client: data.name || '',
-                email: data.email || '',
-                requests: data.message || ''
-            });
-        }
-
-        /**
-         * Create quote from message - opens pricing tool with pre-filled client data
-         * @param {string} messageId - Message document ID
-         */
-        async function createQuoteFromMessage(messageId) {
-            editingProjectId = null; // Clean state
-            const message = messagesMap[messageId];
-            if (!message) {
-                console.error('Message not found');
-                return;
-            }
-            const projectId = await getOrCreateProjectFromMessage(messageId, message, false);
-            if (projectId) {
-                pricingContextProjectId = projectId;
-            }
-            pricingContextMessageId = messageId;
-
-            // Close message modal
-            closeMessageModal();
-
-            if (window.openStartPricing) { window.openStartPricing({ clientName: message.name, clientEmail: message.email, messageId, projectId, ...buildQuoteRequestFromMessage(message) }); return; }
-            // Switch to pricing tab
-            switchTab('pricing');
-
-            // Send pre-fill message to pricing tool iframe
-            setTimeout(() => {
-                const pricingIframe = document.querySelector('iframe[src*="pricing-tool"]');
-                if (pricingIframe && pricingIframe.contentWindow) {
-                    pricingIframe.contentWindow.postMessage({
-                        type: 'PRE_FILL_CLIENT',
-                        data: {
-                            clientName: message.name || '',
-                            clientEmail: message.email || '',
-                            messageId: messageId,
-                            projectId: projectId,
-                            country: message.country || 'TR',
-                            // Pass Technical Configuration
-                            siteType: message.projectType || message.siteType || '', // Handle legacy/compat
-                            designType: message.designType || '',
-                            pageCount: message.pageCount || '', // Ensure string or number consistency as needed by tool
-                            deliverySpeed: message.deliverySpeed || '',
-                            maintenanceLevel: message.maintenanceLevel || '',
-                            selectedAddons: message.selectedAddons || []
-                        }
-                    }, location.origin);
-                    console.log('📋 Opened pricing tool with client data:', message.name);
-                } else {
-                    console.warn('Pricing tool iframe not found');
-                }
-            }, 500); // Wait for tab switch
-        }
-
-        /**
-         * Helper: Create project document from message data
-         */
-        async function createProjectFromMessage(messageId) {
-            try {
-                const message = messagesMap[messageId] || null;
-                const projectId = await getOrCreateProjectFromMessage(messageId, message, false);
-                if (projectId) {
-                    console.log("✅ Project ready with ID:", projectId);
-                }
-                return projectId;
-            } catch (error) {
-                console.error("Error creating project from message:", error);
-                return null;
-            }
-        }
-
-        /**
-         * Create project directly from message (uses helper function)
-         * @param {string} messageId - Message document ID
-         */
-        async function createProjectDirectly(messageId) {
-            if (!await systemConfirm('CREATE PROJECT', 'Create project directly without a quote?')) return;
-
-            console.log('🚀 Creating project from message...');
-
-            // Use existing Phase 3 function
-            const projectId = await createProjectFromMessage(messageId);
-
-            if (projectId) {
-                closeMessageModal();
-                alert(`✅ Project created successfully!`);
-                switchTab('projects');
-            } else {
-                alert('❌ Failed to create project. Check console for details.');
-            }
-        }
-
         /**
          * Calculate price for the current project in modal
          * Takes the client name and email from the open project form and opens pricing tool
          */
         async function calculatePriceForProject() {
+            if (!projectFormReady()) return;
+            const version = projectModalVersion;
+            const delivery = readProjectDelivery(currentProjectData);
+            if (!delivery) return;
+            if (editingProjectId && projectChangedFields().length) {
+                systemAlert('SAVE PROJECT FIRST', 'Save changes and reopen this project before opening the pricing tool.', 'alert-triangle');
+                return;
+            }
             const formClientName = (document.getElementById('p-client').value || '').trim();
             const formClientEmail = (document.getElementById('p-email').value || '').trim();
             const formProjectName = (document.getElementById('p-name').value || '').trim();
@@ -498,41 +368,43 @@
             const data = currentProjectData || {};
             const clientName = formClientName || data.clientName || '';
             const clientEmail = formClientEmail || data.clientEmail || '';
-            const existingProjectId = editingProjectId || data.id || pricingContextProjectId || null;
+            const existingProjectId = editingProjectId;
+            const currency = existingProjectId ? data.currency : document.getElementById('manual-currency')?.value;
             const messageId = data.messageId || data.sourceMessageId || pricingContextMessageId || null;
 
             if (!clientName) {
-                alert("Please enter a Client Identity first.");
+                systemAlert('CLIENT REQUIRED', 'Enter a client name before opening the pricing tool.', 'alert-triangle');
                 return;
             }
 
             let projectId = existingProjectId;
             if (!projectId) {
                 try {
+                    const studio = readProjectStudio();
+                    if (!studio) return;
                     const draftName = formProjectName || data.projectName || `Project for ${clientName}`;
                     const draftData = {
                         clientName: clientName,
                         clientEmail: clientEmail,
                         projectName: draftName,
                         name: draftName,
+                        ...delivery, studio, manual: true,
                         status: 'active',
                         workflowStage: 'lead',
                         requests: formRequests || data.description || '',
                         description: formRequests || data.description || '',
-                        country: data.country || (data.currency === 'EUR' ? 'MT' : 'TR'),
+                        country: data.country || (currency === 'EUR' ? 'MT' : 'TR'),
                         autoPipeline: false
                     };
+                    projectSaveBusy = true;
                     projectId = await saveProjectToFirestore(draftData);
-                    if (!projectId) {
-                        alert("Failed to create project ID. Please try again.");
-                        return;
-                    }
-                    pricingContextProjectId = projectId;
-                    currentProjectData = { ...data, id: projectId, clientName, clientEmail, projectName: draftName };
-                } catch (e) {
-                    console.error('Failed to create project ID:', e);
-                    alert("Failed to create project ID. Please try again.");
+                    if (version !== projectModalVersion) return;
+                    if (!projectId) return;
+                } catch (error) {
+                    if (version === projectModalVersion) systemAlert('CHECK PROJECT', error.message, 'alert-triangle');
                     return;
+                } finally {
+                    projectSaveBusy = false;
                 }
             }
 
@@ -541,7 +413,7 @@
                 messageId: messageId,
                 clientName: clientName,
                 clientEmail: clientEmail,
-                country: data.country || (data.currency === 'EUR' ? 'MT' : 'TR'),
+                country: data.country || (currency === 'EUR' ? 'MT' : 'TR'),
                 hasSeo: data.hasSeo, isMultiLang: data.isMultiLang, hasGraphics: data.hasGraphics, hasUx: data.hasUx, hasCrm: data.hasCrm,
                 siteType: data.siteType,
                 designType: data.designType,
@@ -551,12 +423,9 @@
                 selectedAddons: Array.isArray(data.selectedAddons) ? data.selectedAddons : []
             };
 
-            if (projectId) {
-                pricingContextProjectId = projectId;
-            }
-
-            // Close modal
-            closeProjectModal();
+            dismissProjectModal();
+            pricingContextProjectId = projectId;
+            pricingContextMessageId = messageId;
 
             if (window.openStartPricing) { window.openStartPricing(payload); return; }
             // Switch to pricing

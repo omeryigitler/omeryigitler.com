@@ -1,5 +1,10 @@
 {
   "version": 2,
+  "git": {
+    "deploymentEnabled": {
+      "feature/studio-operations": false
+    }
+  },
   "outputDirectory": "dist",
   "functions": {
     "api/agent.js": {

@@ -70,14 +70,13 @@ The former `/admin` and `/admin.html` addresses redirect at the routing layer to
 Startpage. The private compatibility runtime is served through authenticated
 `/workspace.html`; it is an internal module, not a second admin navigation UI.
 
-After a valid contact form submission is durably stored, the server prepares a
-linked client, project and draft proposal in one idempotent transaction. It
-uses the submitted configuration including feature flags and current shared
-pricing settings. The workspace does not need to be open. Failed preparation
-leaves the message marked pending; opening the operations workspace retries
-through the same server service. The browser no longer runs an alternate record
-creation pipeline. No proposal is sent, project finalized or contract accepted
-automatically. PDFs remain generated on demand from the existing project tools.
+Incoming requests stay in Messages until an operator reviews the source and
+selects a client or explicitly creates a new one. A shared email address alone
+does not identify a client. The Gateway admin confirms the preview through
+`studio-lead-process`. One transaction links the message, client, project and
+any existing proposal. A complete configuration still produces a priced draft
+using shared rates. Requests without sufficient scope can be priced later.
+Retries reopen the original project. No proposal or brief invitation is sent.
 
 ![Verified pricing UI with synthetic example data](../agency-pricing-preview.png)
 
@@ -112,3 +111,60 @@ filter changes, selection counts and 390px table/card layouts were also exercise
 This does not claim a live authenticated customer-data test.
 
 ![Collection UI in isolated QA](../agency-ui-consistency.png)
+
+## Daily work and project changes
+
+In **Agency → Projects**, expand **Daily work & calendar**. Its read-only list uses
+the same admin project snapshot as the cards. It initially includes archived
+projects so ongoing support and renewal work stays visible. Its scope, task type,
+responsibility and date filters work independently of the card search. The
+summary counts all accessible tasks. The date counts reflect the other filters.
+
+**Week** and **Month** use the operator's local calendar. Select a date to view its
+agenda. Use **No due date** to return to undated work such as open reviews. Open a
+row to see its project and the corresponding phase, checklist item, service or
+support request. The calendar never creates tasks or sends reminders.
+
+- Set or clear **Project delivery date** in **Overview** and use **Save Changes**.
+  Archiving the project or completing Live Deployment hides this deadline.
+- **Save Changes** also saves the Studio brief, handover, infrastructure and
+  maintenance records. Record public references only. Service and maintenance
+  fees have no effect on the project balance.
+- Use **Save request** for each support request and **Save payment record** for
+  payments. Finish or discard these edits before saving the general form or
+  opening Pricing. The original maintenance follow-up stays in Maintenance.
+
+## Project operations
+
+Select an existing client or choose **Create a new client** in **New project**.
+Choose the recording currency. The optional landing page, corporate, shop and
+custom templates start a brief and add one project-specific launch check.
+**Studio** keeps pre-launch checks separate from client handover. Use **Save
+Changes** for both. If the same field changed in another session, copy your
+edits and reopen the project to reconcile the two versions.
+
+**Reminders** shows overdue work, today's work and the next seven days across
+the accessible projects, including archived projects with active obligations.
+It only filters the existing queue. **Timeline** combines recorded workflow,
+review, support, finance and project events. Undated legacy receipts have no
+invented timestamp.
+
+Under **Financials**, enter a payment amount to add to the previous total or
+edit the cumulative total directly. Save the difference as a deposit, interim
+payment, final payment or correction. Use **Correction** to reduce a total.
+**Project profitability** subtracts recorded costs from the agreed fee and
+receipts separately. Voiding a cost keeps its history. No charges, renewals,
+currency conversions or outbound notifications run as part of these records.
+
+**Documents** lists the twelve most recent private backups for this project.
+Restoring saves the current version first and restores the title, description,
+delivery date and Studio details. Client links, review history, separate support
+tickets, costs and payments are kept. JSON exports contain private information
+and are for offline reference only. **Trash** preserves project links and history.
+Restoring a project leaves any revoked brief invitation inactive.
+
+For local browser verification, build the admin bundle and CSS, then run
+`node scripts/check-studio-daily-browser.js`. It loads the compiled script in
+Chromium with synthetic projects, local controls and the project and payment
+handlers backed by an in-memory fixture. External requests are blocked.
+Firestore rules require separate emulator verification.

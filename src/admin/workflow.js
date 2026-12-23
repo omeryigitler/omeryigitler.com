@@ -37,97 +37,32 @@
         }
 
         async function finalApproveProject() {
-            if (!editingProjectId) return;
+            const projectId = editingProjectId;
+            const project = currentProjectData;
+            if (!projectId || !project || phaseSaveBusy) return;
             const confirmed = await systemConfirm('FINAL APPROVAL', 'Confirm final approval and close the workflow?', 'check-circle');
-            if (!confirmed) return;
+            if (!confirmed || currentProjectData !== project || editingProjectId !== projectId) return;
 
             try {
-                await db.collection('projects').doc(editingProjectId).update({
+                const at = firebase.firestore.FieldValue.serverTimestamp();
+                const saved = await commitProjectPatch(projectId, {
                     finalApproved: true,
-                    approvedAt: firebase.firestore.FieldValue.serverTimestamp(),
+                    approvedAt: at,
+                    lastUpdated: at,
+                    workflowStage: 'approved',
+                    workflowHistory: firebase.firestore.FieldValue.arrayUnion({
+                        stage: 'approved', source: 'admin', at: new Date().toISOString()
+                    }),
                     status: 'completed'
                 });
-                await updateWorkflow(editingProjectId, 'approved', { source: 'admin' });
+                if (!saved || currentProjectData !== project || editingProjectId !== projectId) return;
+                project.status = 'completed';
+                if (initialProjectInputs) initialProjectInputs['p-status'] = 'completed';
+                document.getElementById('p-status').value = 'completed';
                 setWorkflowUI('approved', true);
                 systemAlert('SUCCESS', 'Project finalized.', 'check-circle');
             } catch (e) {
                 console.error('Final approval failed', e);
                 systemAlert('ERROR', 'Final approval failed: ' + e.message, 'x-circle');
             }
-        }
-
-        async function getExistingProjectIdForMessage(messageId) {
-            if (!db || !messageId) return null;
-            try {
-                const msgDoc = await db.collection('messages').doc(messageId).get();
-                const msgData = msgDoc.exists ? msgDoc.data() : null;
-                if (msgData?.projectId) return msgData.projectId;
-
-                let projectId = null;
-                const projSnap = await db.collection('projects').where('messageId', '==', messageId).limit(1).get();
-                if (!projSnap.empty) projectId = projSnap.docs[0].id;
-                if (!projectId) {
-                    const projSnap2 = await db.collection('projects').where('sourceMessageId', '==', messageId).limit(1).get();
-                    if (!projSnap2.empty) projectId = projSnap2.docs[0].id;
-                }
-
-                if (projectId && msgDoc.exists) {
-                    await db.collection('messages').doc(messageId).update({
-                        projectId: projectId,
-                        dossierCreated: true
-                    });
-                }
-                return projectId;
-            } catch (e) {
-                console.warn('Project lookup failed:', e);
-                return null;
-            }
-        }
-
-        async function getExistingQuoteIdForMessage(messageId) {
-            if (!db || !messageId) return null;
-            try {
-                const msgDoc = await db.collection('messages').doc(messageId).get();
-                const msgData = msgDoc.exists ? msgDoc.data() : null;
-                if (msgData?.quoteId) return msgData.quoteId;
-
-                const quoteSnap = await db.collection('quotes').where('messageId', '==', messageId).limit(1).get();
-                if (!quoteSnap.empty) return quoteSnap.docs[0].id;
-                return null;
-            } catch (e) {
-                console.warn('Quote lookup failed:', e);
-                return null;
-            }
-        }
-
-        async function getOrCreateProjectFromMessage(messageId, messageOverride = null, autoPipeline = false) {
-            if (!db || !messageId) return null;
-            const existingId = await getExistingProjectIdForMessage(messageId);
-            if (existingId) return existingId;
-
-            const response = await fetch('/api/agent?action=studio-lead-process', {
-                method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ messageId })
-            });
-            const result = await response.json();
-            if (!response.ok) throw new Error(result.error || 'Lead preparation could not be completed.');
-            return result.projectId;
-        }
-
-        // --- AUTO PIPELINE: Message -> Dossier -> Quote -> Project -> Docs ---
-        async function autoCreateDossierFromMessage(messageId, message) {
-            if (!AUTO_PIPELINE_ENABLED || !db || !messageId || !message) return;
-            if (message.type === 'report' || message.email === 'tracker@taurus.sys') return;
-            if (message.dossierCreated || message.projectId) return;
-            if (autoPipelineLocks.has(messageId)) return;
-
-            autoPipelineLocks.add(messageId);
-            try {
-                const response = await fetch('/api/agent?action=studio-lead-process', {
-                    method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ messageId })
-                });
-                if (!response.ok) throw new Error('Lead preparation is pending.');
-            } catch (_) { console.warn('Lead preparation will retry on the next workspace sync.'); }
-            finally { autoPipelineLocks.delete(messageId); }
         }

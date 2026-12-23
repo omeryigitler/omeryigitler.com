@@ -105,12 +105,26 @@ function publicError(error) {
   };
 }
 
+
 module.exports = async function handler(req, res) {
   if(req.method==="GET"&&!req.query?.action&&/^taurusmail_[a-f0-9]{64}$/.test(String(req.query?.state||"")))return require("../lib/mail-suggestions").callback(req,res);
   const action = String(req.query?.action || "").trim().toLowerCase();
   if (action.startsWith("appointment-")) return require("../lib/appointments-api").handle(req, res, action, { sendJson, readJson, publicError });
+  if (action === "onboarding-check" || action === "onboarding-submit") {
+    if (req.method !== "POST") return methodNotAllowed(res, ["POST"]);
+    try {
+      require("../lib/studio-policy").assertIsolatedPreview();
+      if (!/^application\/json(?:;|$)/i.test(req.headers?.["content-type"] || ""))
+        return sendJson(res, 415, { ok: false });
+      await require("../lib/studio-onboarding").run(action, await readJson(req));
+      return sendJson(res, 200, { ok: true });
+    } catch (error) {
+      const { status, body } = publicError(error);
+      return sendJson(res, status, status >= 500 ? { ok: false } : body);
+    }
+  }
   const getActions = new Set(["status", "todos", "agenda", "studio-status", "studio-records", "studio-pricing-config", "studio-runner-status", "studio-workflow", "studio-workflow-file"]);
-  const postActions = new Set(["command", "approve", "todo", "event", "studio-settings", "studio-save", "studio-transition", "studio-history", "studio-pricing-save", "studio-pricing-settings", "studio-lead-process", "studio-enqueue", "studio-run", "studio-draft-decision", "studio-workflow-action", "studio-ai-verify"]);
+  const postActions = new Set(["command", "approve", "todo", "event", "studio-settings", "studio-save", "studio-transition", "studio-history", "studio-pricing-save", "studio-pricing-settings", "studio-lead-process", "studio-enqueue", "studio-run", "studio-draft-decision", "studio-workflow-action", "studio-ai-verify", "studio-onboarding-create", "studio-onboarding-revoke", "studio-settlement-save", "studio-project-manage"]);
   if (!getActions.has(action) && !postActions.has(action)) {
     return sendJson(res, 404, { ok: false, code: "unknown_action", error: "Unknown agent action." });
   }
@@ -169,6 +183,9 @@ module.exports = async function handler(req, res) {
     }
 
     const body = await readJson(req);
+    if (action === 'studio-project-manage') return sendJson(res, 200, { ok: true, ...await require('../lib/studio-projects').run(body, actor) });
+    if (action === 'studio-settlement-save') return sendJson(res, 200, { ok: true, ...await require('../lib/studio-settlement').save(body, actor) });
+    if (action === 'studio-onboarding-create' || action === 'studio-onboarding-revoke') return sendJson(res, 200, { ok: true, ...await require("../lib/studio-onboarding").run(action, body, actor) });
     if (action === 'studio-ai-verify') return sendJson(res, 200, { ok: true, ...await require('../lib/studio-ai').engine().verify(body, actor) });
     if (action === 'studio-workflow-action') return sendJson(res, 200, { ok: true, ...await require('../lib/studio-workflows').service().action(body, actor) });
     if (action === 'studio-history') return sendJson(res, 200, { ok: true, ...await require('../lib/studio-history').change(body, actor) });
@@ -177,7 +194,7 @@ module.exports = async function handler(req, res) {
     if (action === 'studio-draft-decision') return sendJson(res, 200, { ok: true, ...await require('../lib/studio-runner').service().decide(body, actor) });
     if (action === 'studio-pricing-save') return sendJson(res, 200, { ok: true, ...await require('../lib/studio-leads').service().save(body, actor) });
     if (action === 'studio-pricing-settings') return sendJson(res, 200, { ok: true, ...await require('../lib/studio-leads').service().saveSettings(body, actor) });
-    if (action === 'studio-lead-process') return sendJson(res, 200, { ok: true, ...await require('../lib/studio-leads').service().prepare(String(body.messageId || '')) });
+    if (action === 'studio-lead-process') return sendJson(res, 200, { ok: true, ...await require('../lib/studio-leads').service().prepare(body, actor) });
     if (action === 'studio-settings') {
       const result = await require('../lib/studio-ai').engine().save(body.settings, actor.id);
       return sendJson(res, 200, { ok: true, ...result });

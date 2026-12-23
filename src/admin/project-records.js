@@ -42,6 +42,7 @@
          */
         async function saveProjectToFirestore(projectData) {
             if (!db) return null;
+            if (projectData.manual) return createManualProject(projectData);
 
             try {
                 // Get or create client
@@ -145,55 +146,6 @@
 
             } catch (error) {
                 console.error('❌ Error saving project:', error);
-                return null;
-            }
-        }
-
-        /**
-         * Create project from quote
-         * @param {string} quoteId - Quote document ID
-         * @returns {Promise<string>} Project document ID
-         */
-        async function createProjectFromQuote(quoteId) {
-            if (!db || !quoteId) return null;
-
-            try {
-                const quote = await getQuote(quoteId);
-                if (!quote) {
-                    console.error('Quote not found');
-                    return null;
-                }
-
-                const projectData = {
-                    name: `${quote.siteType} Website for ${quote.clientName}`,
-                    clientName: quote.clientName,
-                    clientEmail: quote.clientEmail,
-                    budget: quote.totalPrice,
-                    currency: quote.currency,
-                    quoteId: quoteId,
-                    messageId: quote.messageId,
-                    status: 'active',
-                    description: `Project created from quote ${quote.quoteNumber}`
-                };
-
-                return await saveProjectToFirestore(projectData);
-
-            } catch (error) {
-                console.error('❌ Error creating project from quote:', error);
-                return null;
-            }
-        }
-
-        /**
-         * Create project from message
-         * @param {string} messageId - Message document ID
-         * @returns {Promise<string>} Project document ID
-         */
-        async function createProjectFromMessage(messageId) {
-            try {
-                return await getOrCreateProjectFromMessage(messageId, null, false);
-            } catch (error) {
-                console.error('❌ Error creating project from message:', error);
                 return null;
             }
         }

@@ -211,7 +211,7 @@
                                 <i data-lucide="mail" class="w-4 h-4 text-taurusGold mt-1 flex-shrink-0"></i>
                                 <div class="flex-1 min-w-0">
                                     <div class="text-white text-sm font-bold">Message Received</div>
-                                    <div class="text-gray-400 text-xs truncate">${(item.data.message || '').substring(0, 100)}...</div>
+                                    <div class="text-gray-400 text-xs truncate">${escapeAdminText(String(item.data.message || '').slice(0, 100))}...</div>
                                     <div class="text-gray-600 text-xs mt-1">${date}</div>
                                 </div>
                             </div>
@@ -232,8 +232,8 @@
                             <div class="flex gap-3 p-3 bg-green-500/5 rounded-lg border border-green-500/20 hover:bg-green-500/10 transition-all">
                                 <i data-lucide="rocket" class="w-4 h-4 text-green-400 mt-1 flex-shrink-0"></i>
                                 <div class="flex-1 min-w-0">
-                                    <div class="text-white text-sm font-bold">Project ${item.data.projectNumber}</div>
-                                    <div class="text-gray-400 text-xs truncate">${item.data.name || 'Untitled Project'}</div>
+                                    <button data-id="${escapeAdminText(item.data.id)}" onclick="closeClientModal(); openLinkedProject(this.dataset.id)" class="text-taurusGold text-sm font-bold">Open project ${escapeAdminText(item.data.projectNumber)}</button>
+                                    <div class="text-gray-400 text-xs truncate">${escapeAdminText(item.data.name || 'Untitled Project')}</div>
                                     <div class="text-gray-600 text-xs mt-1">${date}</div>
                                 </div>
                             </div>
