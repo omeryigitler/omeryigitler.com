@@ -424,6 +424,31 @@
                     <button type="button" onclick="openProjectModal()" data-agency-action="primary"><i data-lucide="plus"></i>New project</button>
                 </div>
 
+                <details id="project-daily-work" class="mb-5 min-w-0 rounded-2xl border border-white/10 bg-white/5 p-4 space-y-3">
+                    <summary data-daily-summary class="cursor-pointer text-sm font-bold text-taurusGold break-words">Daily work</summary>
+                    <p class="text-xs text-gray-400">Read-only work queue across all accessible projects, including archived projects. Upcoming includes future dates; tasks outside the priority windows appear last. Project card filters do not change this queue.</p>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                        <label class="min-w-0 text-xs text-gray-400">Due date
+                            <select data-daily-date class="block w-full min-w-0 mt-1 p-2 rounded-lg bg-black/30 border border-white/10 text-sm text-gray-200">
+                                <option value="all">All dates</option><option value="today">Today</option><option value="overdue">Overdue</option><option value="upcoming">Upcoming</option><option value="undated">No due date</option>
+                            </select>
+                        </label>
+                        <label class="min-w-0 text-xs text-gray-400">Work type
+                            <select data-daily-type class="block w-full min-w-0 mt-1 p-2 rounded-lg bg-black/30 border border-white/10 text-sm text-gray-200">
+                                <option value="all">All types</option><option value="payment">Payment</option><option value="approval">Approval</option><option value="revision">Revision</option><option value="handover">Handover</option><option value="renewal">Service renewal</option><option value="ownership">Service responsibility</option><option value="maintenance">Maintenance</option><option value="support">Support</option>
+                            </select>
+                        </label>
+                        <label class="min-w-0 text-xs text-gray-400">Responsibility
+                            <select data-daily-responsible class="block w-full min-w-0 mt-1 p-2 rounded-lg bg-black/30 border border-white/10 text-sm text-gray-200"><option value="all">All responsibilities</option></select>
+                        </label>
+                        <label class="min-w-0 text-xs text-gray-400">Project scope
+                            <select data-daily-scope class="block w-full min-w-0 mt-1 p-2 rounded-lg bg-black/30 border border-white/10 text-sm text-gray-200"><option value="all">All projects</option><option value="open">Non-archived</option><option value="archived">Archived only</option></select>
+                        </label>
+                    </div>
+                    <p data-daily-count role="status" class="text-xs text-gray-400">Loading tasks…</p>
+                    <div data-daily-list class="space-y-2 max-h-[60vh] overflow-y-auto"></div>
+                </details>
+
                 <!-- Projects Grid -->
                 <div id="projects-grid" data-agency-grid class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
                     <!-- Dynamic Project Cards -->

@@ -57,7 +57,7 @@
                 days: maintenance.supportDays, reason: maintenance.supportLabel });
             work.sort(compareSupportWork);
             return { openCount: work.length, overdueCount: work.filter(item => item.days !== null && item.days < 0).length,
-                top: work[0] || null };
+                top: work[0] || null, work };
         }
 
         function normalizeSupportInput(input, previous) {

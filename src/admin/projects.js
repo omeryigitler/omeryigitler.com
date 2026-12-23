@@ -108,49 +108,56 @@
         }
 
         // Read-only priority derived from the same follow-up queues as the filters.
-        function projectNextAction(data, now, followUp = projectFollowUp(data, now)) {
+        function rankedProjectAction(data, now, followUp = projectFollowUp(data, now)) {
             const { queues, lines } = followUp;
-            const action = (label, reason, tab, section) => ({ label, reason, tab, ...(section ? { section } : {}) });
+            const action = (rank, label, reason, tab, section) => ({ rank, label, reason, tab, ...(section ? { section } : {}) });
             const maintenance = followUp.maintenance;
-            const maintenanceAction = (label, reason = maintenance.label) => action(label, reason, 'studio', 'maintenance');
+            const maintenanceAction = (rank, label, reason = maintenance.label) => action(rank, label, reason, 'studio', 'maintenance');
             const topSupport = followUp.support?.top || (maintenance?.openSupport ?
                 { legacy: true, days: maintenance.supportDays, reason: maintenance.supportLabel } : null);
-            const supportAction = label => topSupport.legacy ? maintenanceAction(label, topSupport.reason) :
-                { ...action(label, topSupport.reason, 'studio', 'support'), requestId: topSupport.id };
+            const supportAction = (rank, label) => topSupport.legacy ? maintenanceAction(rank, label, topSupport.reason) :
+                { ...action(rank, label, topSupport.reason, 'studio', 'support'), requestId: topSupport.id };
             const payment = data.settlement;
             const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
             const due = Date.parse(payment?.dueOn);
             const balance = queues.includes('balance');
             const paymentReason = lines.find(line => line.startsWith('Balance ')) || 'Outstanding balance';
             if (balance && Number.isFinite(due) && due <= today)
-                return action(due < today ? 'Review overdue payment' : 'Review payment due today', paymentReason, 'financials');
+                return action(0, due < today ? 'Review overdue payment' : 'Review payment due today', paymentReason, 'financials');
             const renewalReason = lines.find(line => line.includes(' renewal · ')) || 'Review service renewal';
             const firstRenewal = followUp.renewals?.[0];
             if (queues.includes('renewal') && firstRenewal && firstRenewal.days <= 0)
-                return action(firstRenewal.days < 0 ? 'Review overdue service renewal' : 'Review service renewal due today', renewalReason, 'studio');
+                return action(1, firstRenewal.days < 0 ? 'Review overdue service renewal' : 'Review service renewal due today', renewalReason, 'studio');
             if (topSupport && topSupport.days !== null && topSupport.days <= 0)
-                return supportAction(topSupport.days < 0 ? 'Review overdue support follow-up' : 'Review support follow-up due today');
-            if (topSupport?.priority === 'urgent') return supportAction('Review urgent support request');
+                return supportAction(2, topSupport.days < 0 ? 'Review overdue support follow-up' : 'Review support follow-up due today');
+            if (topSupport?.priority === 'urgent') return supportAction(3, 'Review urgent support request');
             if (queues.includes('revisions'))
-                return action('Resolve open revisions', lines.find(line => line.startsWith('Open revisions')), 'roadmap');
+                return action(4, 'Resolve open revisions', lines.find(line => line.startsWith('Open revisions')), 'roadmap');
             if (queues.includes('approval'))
-                return action('Follow up on client approval', lines.find(line => line.startsWith('Awaiting approval')), 'roadmap');
+                return action(5, 'Follow up on client approval', lines.find(line => line.startsWith('Awaiting approval')), 'roadmap');
             if (queues.includes('handover'))
-                return action('Complete handover checklist', lines.find(line => line.startsWith('Handover')), 'studio');
+                return action(6, 'Complete handover checklist', lines.find(line => line.startsWith('Handover')), 'studio');
             if (balance && Number.isFinite(due) && due <= today + 7 * 86400000)
-                return action('Review upcoming payment', paymentReason, 'financials');
-            if (maintenance?.state === 'expired') return maintenanceAction('Review expired maintenance');
-            if (maintenance?.state === 'review') return maintenanceAction('Check maintenance record');
+                return action(7, 'Review upcoming payment', paymentReason, 'financials');
+            if (maintenance?.state === 'expired') return maintenanceAction(8, 'Review expired maintenance');
+            if (maintenance?.state === 'review') return maintenanceAction(9, 'Check maintenance record');
             if (queues.includes('renewal'))
-                return action('Review upcoming service renewal', renewalReason, 'studio');
+                return action(10, 'Review upcoming service renewal', renewalReason, 'studio');
             if (queues.includes('ownership'))
-                return action('Clarify service responsibilities', lines.find(line => line.startsWith('Responsibility unclear')), 'studio');
+                return action(11, 'Clarify service responsibilities', lines.find(line => line.startsWith('Responsibility unclear')), 'studio');
             if (followUp.serviceDelivery?.length)
-                return action('Review service handover', lines.find(line => line.startsWith('Service handover pending')), 'studio');
-            if (topSupport) return supportAction('Review open support request');
-            if (maintenance?.state === 'ending') return maintenanceAction('Review maintenance end date');
-            if (maintenance?.needsResponsibility) return maintenanceAction('Clarify maintenance responsibility');
+                return action(12, 'Review service handover', lines.find(line => line.startsWith('Service handover pending')), 'studio');
+            if (topSupport) return supportAction(13, 'Review open support request');
+            if (maintenance?.state === 'ending') return maintenanceAction(14, 'Review maintenance end date');
+            if (maintenance?.needsResponsibility) return maintenanceAction(15, 'Clarify maintenance responsibility');
             return null;
+        }
+
+        function projectNextAction(data, now, followUp = projectFollowUp(data, now)) {
+            const ranked = rankedProjectAction(data, now, followUp);
+            if (!ranked) return null;
+            const { rank, ...action } = ranked;
+            return action;
         }
 
         async function openProjectNextAction(card) {
@@ -159,6 +166,167 @@
             else if (card.dataset.nextSection === 'maintenance')
                 await openProjectModal(card.dataset.id, null, 'studio', 'maintenance');
             else await openProjectModal(card.dataset.id, null, card.dataset.nextTab);
+        }
+
+        const dailyWorkTypes = {
+            payment: 'Payment', approval: 'Approval', revision: 'Revision', handover: 'Handover',
+            renewal: 'Service renewal', ownership: 'Service responsibility', maintenance: 'Maintenance', support: 'Support'
+        };
+        const dailyWorkDates = { all: 'All dates', today: 'Today', overdue: 'Overdue', upcoming: 'Upcoming', undated: 'No due date' };
+
+        // One item per actionable source record/obligation, never a stored task.
+        // Narrow the existing follow-up calculation to that record so the card
+        // and the daily dashboard use the very same priority and navigation.
+        function projectDailyWork(projectId, data, now, followUp = projectFollowUp(data, now)) {
+            const work = [];
+            const title = data.projectName || data.name || 'Untitled';
+            const status = data.status || 'active';
+            const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+            const party = value => studioParties.find(([key]) => key && key !== 'unknown' && key === value)?.[1] || 'Unassigned';
+            const add = (type, key, reason, date, responsible, narrow, fallback, assignee = '', support = null) => {
+                const day = studioCalendarDay(date);
+                const days = day === null ? null : (day - today) / 86400000;
+                const action = rankedProjectAction(data, now, { queues: [], lines: [reason], ...narrow }) || fallback;
+                if (!action) return;
+                work.push({ id: JSON.stringify([projectId, type, key]), projectId, title, status, type,
+                    date: day === null ? '' : date, days, responsible: party(responsible),
+                    assignee: typeof assignee === 'string' ? assignee.trim() : '', support,
+                    ...action, reason });
+            };
+            const has = flag => followUp.queues.includes(flag);
+            const later = (label, tab, section) => ({ rank: 16, label, tab, section });
+            if (has('balance')) {
+                const reason = followUp.lines.find(line => line.startsWith('Balance ')) || 'Outstanding balance';
+                add('payment', 'settlement', reason, data.settlement?.dueOn, '', { queues: ['balance'] },
+                    later('Review outstanding balance', 'financials'));
+            }
+            for (const phase of projectRoadmapPhases) {
+                const state = phaseReviewStatus(data.roadmap?.[phase.id]);
+                if (state === 'pending' && has('approval'))
+                    add('approval', phase.id, 'Awaiting approval · ' + phase.label, '', '', { queues: ['approval'] });
+                else if (['revision', 'revising'].includes(state) && has('revisions'))
+                    add('revision', phase.id, 'Open revisions · ' + phase.label + ' · ' + phaseReviewLabels[state], '', '', { queues: ['revisions'] });
+            }
+            // If all checklist items are done, the existing handover flag may
+            // merely indicate outstanding reviews. Those already have rows.
+            if (has('handover')) {
+                for (const [key, description] of Object.entries(handoverTasks)) {
+                    if (data.studio?.handover?.[key] !== true)
+                        add('handover', key, description, '', '', { queues: ['handover'] });
+                }
+            }
+            for (const provider of studioProviders) {
+                const key = provider.toLowerCase();
+                const account = data.studio?.accounts?.[key] || {};
+                const service = studioAccountFollowUp(account, now);
+                if (service.days !== null) {
+                    const reason = provider + ' renewal · ' + studioRenewalLabel(service.days);
+                    add('renewal', key, reason, account.renewal, account.renewalOwner,
+                        service.days <= 30 ? { queues: ['renewal'], renewals: [{ provider, days: service.days }] } : {},
+                        later('Review scheduled service renewal', 'studio'));
+                }
+                if (has('ownership') && service.responsibility.length)
+                    add('ownership', key, 'Responsibility unclear · ' + provider + ': ' + service.responsibility.join(', '), '', '', { queues: ['ownership'] });
+                if (service.deliveryPending)
+                    add('handover', 'service:' + key, 'Service handover pending · ' + provider, '', account.managementOwner,
+                        { serviceDelivery: [provider] });
+            }
+            const record = data.studio?.maintenance || {};
+            const maintenance = followUp.maintenance;
+            if (maintenance && (['expired', 'ending', 'review'].includes(maintenance.state) ||
+                maintenance.needsResponsibility || (['active', 'scheduled'].includes(maintenance.state) && maintenance.days !== null))) {
+                // A malformed date range is a review task, not a calendar deadline.
+                add('maintenance', 'arrangement', maintenance.label, maintenance.state === 'review' ? '' : record.endsOn,
+                    record.responsibleParty, { maintenance: { ...maintenance, openSupport: false } },
+                    later('Review scheduled maintenance end date', 'studio', 'maintenance'));
+            }
+            for (const ticket of followUp.support?.work || []) {
+                const request = ticket.legacy ? record : data.supportRequests[ticket.id];
+                add('support', ticket.legacy ? 'legacy-follow-up' : 'ticket:' + ticket.id,
+                    (ticket.legacy ? 'Existing maintenance follow-up' : request.title || 'Untitled request') + ' · ' + ticket.reason,
+                    ticket.legacy ? record.supportDueOn : request.followUpOn,
+                    ticket.legacy ? record.responsibleParty : request.responsible,
+                    { support: { top: ticket } }, null, ticket.legacy ? '' : request.assignee, ticket);
+            }
+            return work;
+        }
+
+        function compareDailyWork(a, b) {
+            return a.rank - b.rank ||
+                (a.support && b.support ? compareSupportWork(a.support, b.support) : 0) ||
+                (a.days ?? Infinity) - (b.days ?? Infinity) ||
+                a.title.localeCompare(b.title) || a.id.localeCompare(b.id);
+        }
+
+        function dailyWorkBucket(item) {
+            return item.days === null ? 'undated' : item.days < 0 ? 'overdue' : item.days === 0 ? 'today' : 'upcoming';
+        }
+
+        function dailyWorkView(items, filters = {}) {
+            const scoped = items.filter(item =>
+                (!filters.scope || filters.scope === 'all' || (filters.scope === 'archived') === (item.status === 'completed')) &&
+                (!filters.type || filters.type === 'all' || filters.type === item.type) &&
+                (!filters.responsible || filters.responsible === 'all' || filters.responsible === 'party:' + item.responsible ||
+                    (item.assignee && filters.responsible === 'assignee:' + item.assignee)));
+            const counts = Object.fromEntries(Object.keys(dailyWorkDates).map(key => [key, 0]));
+            for (const item of scoped) { counts.all++; counts[dailyWorkBucket(item)]++; }
+            return { counts, items: scoped.filter(item => !filters.date || filters.date === 'all' ||
+                filters.date === dailyWorkBucket(item)).sort(compareDailyWork) };
+        }
+
+        function renderProjectDailyWork(items) {
+            const panel = document.getElementById('project-daily-work');
+            const list = panel?.querySelector?.('[data-daily-list]');
+            if (!list) return;
+            const date = panel.querySelector('[data-daily-date]');
+            const type = panel.querySelector('[data-daily-type]');
+            const responsible = panel.querySelector('[data-daily-responsible]');
+            const scope = panel.querySelector('[data-daily-scope]');
+            const summary = panel.querySelector('[data-daily-summary]');
+            const count = panel.querySelector('[data-daily-count]');
+            const render = () => {
+                const view = dailyWorkView(items, { date: date.value, type: type.value, responsible: responsible.value, scope: scope.value });
+                for (const option of date.options) option.textContent = dailyWorkDates[option.value] + ' · ' + view.counts[option.value];
+                count.textContent = view.items.length + ' of ' + view.counts.all + ' tasks';
+                list.innerHTML = view.items.map(item => {
+                    const escape = escapeAdminText;
+                    const bucket = dailyWorkBucket(item);
+                    const deadline = bucket === 'undated' ? 'No due date' : dailyWorkDates[bucket] + ' · ' + item.date;
+                    return '<button type="button" class="block w-full min-w-0 text-left rounded-xl border border-white/10 p-3 hover:border-taurusGold/40 space-y-1 break-words" ' +
+                        'data-daily-task data-id="' + escape(item.projectId) + '" data-next-tab="' + escape(item.tab) +
+                        '" data-next-section="' + escape(item.section || '') + '" data-next-request="' + escape(item.requestId || '') + '" onclick="openProjectNextAction(this)">' +
+                        '<span class="flex flex-wrap items-center justify-between gap-1 text-xs"><span class="font-bold text-taurusGold">' + escape(item.label) +
+                        '</span><span class="' + (bucket === 'overdue' ? 'text-red-400' : 'text-gray-400') + '">' + escape(deadline) + '</span></span>' +
+                        '<span class="block text-sm font-bold text-white">' + escape(item.title) + (item.status === 'completed' ? ' · Archived' : '') + '</span>' +
+                        '<span class="block text-xs text-gray-300">' + escape(item.reason) + '</span>' +
+                        '<span class="block text-xs text-gray-400">' + escape(dailyWorkTypes[item.type] + ' · ' + item.responsible +
+                            (item.assignee ? ' · ' + item.assignee : '')) + ' · Open project</span></button>';
+                }).join('') || '<p class="text-sm text-gray-400 py-4">No tasks match these filters.</p>';
+            };
+            const previous = responsible.value;
+            const parties = [...new Set(items.map(item => item.responsible))].sort();
+            const assignees = [...new Set(items.map(item => item.assignee).filter(Boolean))].sort();
+            responsible.replaceChildren(new Option('All responsibilities', 'all'),
+                ...parties.map(value => new Option(value, 'party:' + value)),
+                ...assignees.map(value => new Option('Assignee: ' + value, 'assignee:' + value)));
+            responsible.value = Array.from(responsible.options).some(option => option.value === previous) ? previous : 'all';
+            const all = dailyWorkView(items).counts;
+            summary.textContent = 'Daily work · ' + all.all + ' tasks · ' + all.overdue + ' overdue · ' + all.today + ' today';
+            panel.onchange = render;
+            render();
+        }
+
+        function clearProjectDailyWork(message) {
+            const panel = document.getElementById('project-daily-work');
+            const list = panel?.querySelector?.('[data-daily-list]');
+            if (!list) return;
+            panel.onchange = null;
+            panel.querySelector('[data-daily-summary]').textContent = 'Daily work';
+            panel.querySelector('[data-daily-count]').textContent = message;
+            const date = panel.querySelector('[data-daily-date]');
+            for (const option of date.options) option.textContent = dailyWorkDates[option.value];
+            panel.querySelector('[data-daily-responsible]').replaceChildren(new Option('All responsibilities', 'all'));
+            list.replaceChildren();
         }
 
         function projectQueueBar(container) {
@@ -193,6 +361,7 @@
             if (projectsUnsubscribe) return refreshProjects?.();
             const container = document.getElementById('projects-grid');
             const bar = projectQueueBar(container);
+            clearProjectDailyWork('Loading tasks…');
             let timer;
             bar.onclick = event => {
                 const queue = event.target.dataset.queue;
@@ -207,8 +376,11 @@
                     let next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
                     const counts = Object.fromEntries(Object.keys(projectQueues).map(key => [key, 0]));
                     const cards = [];
+                    const dailyWork = [];
                     snapshot.forEach(doc => {
                         const data = doc.data();
+                        const followUp = projectFollowUp(data, now);
+                        dailyWork.push(...projectDailyWork(doc.id, data, now, followUp));
                         const projectTitle = data.projectName || data.name || 'Untitled';
                         const searchSource = [projectTitle, data.clientName, data.clientEmail, data.projectNumber].join(' ').toLowerCase();
                         if (searchQuery && !searchSource.includes(searchQuery)) return;
@@ -218,7 +390,6 @@
                         const expires = data.onboarding?.expiresAt;
                         if (data.onboarding?.status === 'pending' && Number.isFinite(expires) && expires > now.getTime())
                             next = Math.min(next, expires);
-                        const followUp = projectFollowUp(data, now);
                         const { queues, lines } = followUp;
                         const nextAction = projectNextAction(data, now, followUp);
                         for (const key of queues) counts[key]++;
@@ -258,6 +429,7 @@
                         `;
                         cards.push({ html, support: followUp.support?.top });
                     });
+                    renderProjectDailyWork(dailyWork);
                     // Support views are work queues, not just unordered project lists.
                     // Keep the existing order for all other filters.
                     if (['support-open', 'support-overdue'].includes(selectedProjectQueue))
@@ -276,6 +448,7 @@
                 refreshProjects();
             }, () => {
                 projectsUnsubscribe?.();
+                clearProjectDailyWork('Projects unavailable');
                 container.innerHTML = collectionEmptyState('Projects unavailable', 'Reopen Projects to retry.', 'folder');
             });
             projectsUnsubscribe = () => {
@@ -283,6 +456,7 @@
                 clearTimeout(timer);
                 refreshProjects = projectsUnsubscribe = null;
                 bar.remove();
+                clearProjectDailyWork('Loading tasks…');
                 container.replaceChildren();
             };
         }
