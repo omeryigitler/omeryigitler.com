@@ -111,3 +111,30 @@ filter changes, selection counts and 390px table/card layouts were also exercise
 This does not claim a live authenticated customer-data test.
 
 ![Collection UI in isolated QA](../agency-ui-consistency.png)
+
+## Daily work and project changes
+
+In **Agency → Projects**, expand **Daily work & calendar**. Its read-only list uses
+the same admin project snapshot as the cards. It initially includes archived
+projects so ongoing support and renewal work stays visible. Its scope, task type,
+responsibility and date filters work independently of the card search. The
+summary counts all accessible tasks. The date counts reflect the other filters.
+
+**Week** and **Month** use the operator's local calendar. Select a date to view its
+agenda. Use **No due date** to return to undated work such as open reviews. Open a
+row to see its project and the corresponding phase, checklist item, service or
+support request. The calendar never creates tasks or sends reminders.
+
+- Set or clear **Project delivery date** in **Overview** and use **Save Changes**.
+  Archiving the project or completing Live Deployment hides this deadline.
+- **Save Changes** also saves the Studio brief, handover, infrastructure and
+  maintenance records. Record public references only. Service and maintenance
+  fees have no effect on the project balance.
+- Use **Save request** for each support request and **Save payment record** for
+  payments. Finish or discard these edits before saving the general form or
+  opening Pricing. The original maintenance follow-up stays in Maintenance.
+
+For local browser verification, build the admin bundle and CSS, then run
+`node scripts/check-studio-daily-browser.js`. It loads the compiled script in
+Chromium with two synthetic projects, local controls and no external network
+access. Firestore rules require separate emulator verification.

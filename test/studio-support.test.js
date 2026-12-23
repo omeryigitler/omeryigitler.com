@@ -311,3 +311,40 @@ test('switching support editors asks before discarding unsaved input', async () 
     assert.equal(document.getElementById('support-field-title').value, '');
     assert.equal(f.writes(), 0);
 });
+
+test('general save never discards an unsaved request or submits a parallel project write', async () => {
+    const f = fixture(), document = dom(), alerts = [];
+    let release;
+    const transaction = f.db.runTransaction;
+    f.db.runTransaction = async work => {
+        await new Promise(resolve => { release = resolve; });
+        return transaction(work);
+    };
+    const data = plain(f.rows.alpha);
+    const workspace = app({ document, db: f.db, crypto: { randomUUID: () => 'draft' },
+        systemAlert: title => alerts.push(title), systemConfirm: async () => true });
+    workspace.setProject(data, 'alpha');
+    workspace.renderStudioAccounts();
+    workspace.renderStudioMaintenance();
+    workspace.renderStudioSupport('alpha', data);
+    const click = label => document.all().find(el => el.tag === 'button' && el.textContent === label).onclick();
+    await click('New support request');
+    const title = document.getElementById('support-field-title');
+    title.value = 'Draft';
+    await workspace.saveProject();
+    assert.deepEqual(alerts, ['SAVE REQUEST FIRST']);
+    assert.equal(title.value, 'Draft');
+    assert.equal(f.writes(), 0);
+    const saving = click('Save request');
+    await workspace.saveProject();
+    assert.equal(title.disabled, true);
+    assert.equal(f.writes(), 0);
+    release();
+    await saving;
+    assert.equal(f.writes(), 1);
+    assert.equal(f.rows.alpha.supportRequests.draft.title, 'Draft');
+    document.getElementById('support-field-title').value = 'Revised';
+    await click('Discard edits');
+    assert.equal(document.getElementById('support-field-title').value, 'Draft');
+    assert.equal(f.writes(), 1);
+});

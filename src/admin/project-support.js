@@ -148,6 +148,7 @@
                 maintenancePanel.after(panel);
             }
             panel.replaceChildren();
+            panel.requestState = null;
             panel.open = !!selectedId;
             const make = (tag, content, classes = '') => {
                 const el = document.createElement(tag); el.textContent = content; el.className = classes; return el;
@@ -191,6 +192,11 @@
                     { id: idB, priority: b.priority, days: supportDateDays(b.followUpOn, now), createdAt: b.createdAt });
             });
             let saving = false, editorDirty = () => false, switching = false;
+            panel.requestState = () => {
+                if (!isCurrent()) return '';
+                if (saving || switching) return 'busy';
+                return editorDirty() ? 'dirty' : '';
+            };
             const navigation = [];
             const chooseEditor = async (id, record) => {
                 if (saving || switching || !isCurrent()) return;
@@ -255,16 +261,19 @@
                 };
                 controls.status.onchange = updateResolution; updateResolution();
                 const initial = Object.fromEntries(Object.keys(supportFields).map(key => [key, controls[key].value]));
-                editorDirty = () => Object.keys(supportFields).some(key => controls[key].value !== initial[key]);
+                editorDirty = () => controls.followUpOn.validity?.badInput ||
+                    Object.keys(supportFields).some(key => controls[key].value !== initial[key]);
+                const discard = button('Discard edits', () => chooseEditor(id, record));
                 const save = button('Save request', async () => {
-                    if (saving || !isCurrent()) return;
+                    if (saving || switching || projectSaveBusy || !isCurrent()) return;
                     const draft = Object.fromEntries(Object.keys(supportFields).map(key => [key, controls[key].value]));
                     try {
                         if (controls.followUpOn.validity?.badInput) {
                             const error = new Error('Enter a valid calendar date.'); error.supportField = 'followUpOn'; throw error;
                         }
                         normalizeSupportInput(draft, record);
-                        saving = true; save.disabled = true; navigation.forEach(el => { el.disabled = true; });
+                        saving = true;
+                        for (const el of [...navigation, ...Object.values(controls), save, discard]) el.disabled = true;
                         notice.textContent = 'Saving…';
                         const result = await saveProjectSupportRequest(projectId, id, record?.version || 0, draft);
                         if (!isCurrent()) return;
@@ -278,10 +287,13 @@
                             'Save not confirmed. Reopen the project to check the saved state; retrying this request will not duplicate it.';
                         if (error.supportField) controls[error.supportField]?.focus();
                     } finally {
-                        saving = false; save.disabled = false; navigation.forEach(el => { el.disabled = false; });
+                        saving = false;
+                        for (const el of [...navigation, ...Object.values(controls), save, discard]) el.disabled = false;
+                        updateResolution();
                     }
                 });
-                editor.append(fields, save, notice);
+                save.id = 'support-save';
+                editor.append(fields, save, discard, notice);
                 if (record?.history?.length) {
                     const history = make('div', '', 'space-y-2');
                     history.append(make('h5', 'Request history', 'text-xs font-bold text-gray-300'));

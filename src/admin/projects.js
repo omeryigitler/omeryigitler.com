@@ -177,6 +177,10 @@
                 await openProjectModal(card.dataset.id, null, 'studio', 'maintenance');
             else if (card.dataset.nextSection === 'delivery')
                 await openProjectModal(card.dataset.id, null, 'roadmap', 'delivery');
+            else if (card.dataset.nextSection === 'review')
+                await openProjectModal(card.dataset.id, null, 'roadmap', 'review', card.dataset.nextRecord);
+            else if (card.dataset.nextSection === 'handover')
+                await openProjectModal(card.dataset.id, null, 'studio', 'handover', card.dataset.nextRecord);
             else if (card.dataset.nextService)
                 await openProjectModal(card.dataset.id, null, 'studio', 'service', card.dataset.nextService);
             else await openProjectModal(card.dataset.id, null, card.dataset.nextTab);
@@ -204,7 +208,10 @@
                 if (!action) return;
                 const service = type === 'renewal' || type === 'ownership' ? key :
                     type === 'handover' && key.startsWith('service:') ? key.slice(8) : '';
+                const section = ['approval', 'revision'].includes(type) ? 'review' :
+                    type === 'handover' && !service ? 'handover' : '';
                 work.push({ id: JSON.stringify([projectId, type, key]), projectId, title, status, type, service,
+                    ...(section ? { section, record: key } : {}),
                     date: day === null ? '' : date, days, responsible: party(responsible),
                     assignee: typeof assignee === 'string' ? assignee.trim() : '', support,
                     ...action, reason });
@@ -308,7 +315,7 @@
             const deadline = bucket === 'undated' ? 'No due date' : dailyWorkDates[bucket] + ' · ' + item.date;
             return '<button type="button" class="block w-full min-w-0 text-left rounded-xl border border-white/10 p-3 hover:border-taurusGold/40 space-y-1 break-words" ' +
                 'data-daily-task data-id="' + escape(item.projectId) + '" data-next-tab="' + escape(item.tab) +
-                '" data-next-service="' + escape(item.service) + '" data-next-section="' + escape(item.section || '') + '" data-next-request="' + escape(item.requestId || '') + '" onclick="openProjectNextAction(this)">' +
+                '" data-next-record="' + escape(item.record || '') + '" data-next-service="' + escape(item.service) + '" data-next-section="' + escape(item.section || '') + '" data-next-request="' + escape(item.requestId || '') + '" onclick="openProjectNextAction(this)">' +
                 '<span class="flex flex-wrap items-center justify-between gap-1 text-xs"><span class="font-bold text-taurusGold">' + escape(item.label) +
                 '</span><span class="' + (bucket === 'overdue' ? 'text-red-400' : 'text-gray-400') + '">' + escape(deadline) + '</span></span>' +
                 '<span class="block text-sm font-bold text-white">' + escape(item.title) + (item.status === 'completed' ? ' · Archived' : '') + '</span>' +
@@ -495,6 +502,7 @@
                 refreshProjects();
             }, () => {
                 projectsUnsubscribe?.('Projects unavailable');
+                if (editingProjectId || currentProjectData) dismissProjectModal();
                 container.innerHTML = collectionEmptyState('Projects unavailable', 'Reopen Projects to retry.', 'folder');
             });
             projectsUnsubscribe = (message = 'Loading tasks…') => {

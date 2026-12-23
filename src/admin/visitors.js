@@ -353,6 +353,14 @@
          * Takes the client name and email from the open project form and opens pricing tool
          */
         async function calculatePriceForProject() {
+            if (!projectFormReady()) return;
+            const version = projectModalVersion;
+            const delivery = readProjectDelivery(currentProjectData);
+            if (!delivery) return;
+            if (editingProjectId && projectChangedFields().length) {
+                systemAlert('SAVE PROJECT FIRST', 'Save changes and reopen this project before opening the pricing tool.', 'alert-triangle');
+                return;
+            }
             const formClientName = (document.getElementById('p-client').value || '').trim();
             const formClientEmail = (document.getElementById('p-email').value || '').trim();
             const formProjectName = (document.getElementById('p-name').value || '').trim();
@@ -360,23 +368,26 @@
             const data = currentProjectData || {};
             const clientName = formClientName || data.clientName || '';
             const clientEmail = formClientEmail || data.clientEmail || '';
-            const existingProjectId = editingProjectId || data.id || pricingContextProjectId || null;
+            const existingProjectId = editingProjectId;
             const messageId = data.messageId || data.sourceMessageId || pricingContextMessageId || null;
 
             if (!clientName) {
-                alert("Please enter a Client Identity first.");
+                systemAlert('CLIENT REQUIRED', 'Enter a client name before opening the pricing tool.', 'alert-triangle');
                 return;
             }
 
             let projectId = existingProjectId;
             if (!projectId) {
                 try {
+                    const studio = readProjectStudio();
+                    if (!studio) return;
                     const draftName = formProjectName || data.projectName || `Project for ${clientName}`;
                     const draftData = {
                         clientName: clientName,
                         clientEmail: clientEmail,
                         projectName: draftName,
                         name: draftName,
+                        ...delivery, studio,
                         status: 'active',
                         workflowStage: 'lead',
                         requests: formRequests || data.description || '',
@@ -384,17 +395,18 @@
                         country: data.country || (data.currency === 'EUR' ? 'MT' : 'TR'),
                         autoPipeline: false
                     };
+                    projectSaveBusy = true;
                     projectId = await saveProjectToFirestore(draftData);
+                    if (version !== projectModalVersion) return;
                     if (!projectId) {
-                        alert("Failed to create project ID. Please try again.");
+                        systemAlert('SAVE NOT CONFIRMED', 'Check Projects before retrying.', 'alert-triangle');
                         return;
                     }
-                    pricingContextProjectId = projectId;
-                    currentProjectData = { ...data, id: projectId, clientName, clientEmail, projectName: draftName };
-                } catch (e) {
-                    console.error('Failed to create project ID:', e);
-                    alert("Failed to create project ID. Please try again.");
+                } catch {
+                    if (version === projectModalVersion) systemAlert('SAVE NOT CONFIRMED', 'Check Projects before retrying.', 'alert-triangle');
                     return;
+                } finally {
+                    projectSaveBusy = false;
                 }
             }
 
@@ -413,12 +425,9 @@
                 selectedAddons: Array.isArray(data.selectedAddons) ? data.selectedAddons : []
             };
 
-            if (projectId) {
-                pricingContextProjectId = projectId;
-            }
-
-            // Close modal
-            closeProjectModal();
+            dismissProjectModal();
+            pricingContextProjectId = projectId;
+            pricingContextMessageId = messageId;
 
             if (window.openStartPricing) { window.openStartPricing(payload); return; }
             // Switch to pricing

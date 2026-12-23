@@ -56,6 +56,8 @@
                     status: 'completed'
                 });
                 if (!saved || currentProjectData !== project || editingProjectId !== projectId) return;
+                project.status = 'completed';
+                if (initialProjectInputs) initialProjectInputs['p-status'] = 'completed';
                 document.getElementById('p-status').value = 'completed';
                 setWorkflowUI('approved', true);
                 systemAlert('SUCCESS', 'Project finalized.', 'check-circle');

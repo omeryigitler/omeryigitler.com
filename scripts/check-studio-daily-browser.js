@@ -14,18 +14,13 @@ const css = ['styles', 'admin', 'start-agency-embed', 'workspace-controls']
 const html = read('src/pages/admin.html').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
     .replace(/<link\b[^>]*>/gi, '').replace(/<img\b[^>]*>/gi, '')
     .replace('</head>', '<style>' + css + '</style></head>');
-const source = ['search', 'collection-ui', 'workflow', 'project-roadmap', 'project-calendar', 'projects', 'project-onboarding',
-    'project-settlement', 'project-maintenance', 'project-support', 'project-modal']
-    .map(name => read('src/admin/' + name + '.js')).join('\n');
-const moneyFunction = read('src/admin/state-and-pricing.js').split('        function formatAdminMoney(')[1].split('        function calculateBreakdownFromRequest(')[0];
+const source = read('public/assets/js/admin-app.js');
+const manifest = JSON.parse(read('src/admin/manifest.json'));
+assert.ok(source === manifest.map(file => read('src/admin/' + file)).join(''), 'Run build:admin before this check.');
 const fixture = `
-let activeTab = 'projects', projectsUnsubscribe = null, editingProjectId = null, pricingContextProjectId = null, pricingContextMessageId = null;
-const lucide = { createIcons() {} };
 const firebase = { firestore: { FieldValue: { serverTimestamp: () => 'synthetic-timestamp' } } };
-const alerts = [];
-const systemAlert = (...args) => alerts.push(args);
-const systemConfirm = async () => true;
-function formatAdminMoney(${moneyFunction}
+const handoffs = [];
+window.openStartPricing = payload => handoffs.push(payload);
 const calendar = offset => { const date = new Date(); date.setDate(date.getDate() + offset);
     return [date.getFullYear(), String(date.getMonth()+1).padStart(2,'0'), String(date.getDate()).padStart(2,'0')].join('-'); };
 const allDone = { access: true, billing: true, delivery: true, signoff: true };
@@ -34,9 +29,9 @@ const ticketInput = { status: 'open', title: 'Alpha issue', priority: 'urgent', 
     assignee: 'Synthetic QA', followUpOn: calendar(-1), description: '', nextAction: 'Investigate', resolutionNote: '' };
 const at = new Date().toISOString();
 const records = {
-    alpha: { name: 'Alpha fixture', status: 'active', dueDate: calendar(0), currency: 'EUR', settlement: { currency:'EUR', total:10000, received:0, deposit:0, signedOn:'', dueOn:calendar(-1) },
+    alpha: { name: 'Alpha fixture', clientName:'Test studio', status: 'active', deliveryDate: calendar(0), done:'Legacy work', todo:'Legacy task', currency: 'EUR', settlement: { currency:'EUR', total:10000, received:0, deposit:0, signedOn:'', dueOn:calendar(-1) },
         roadmap: { p_design: { review: { status:'pending' } } },
-        studio: { handover: allDone, accounts: { domain: { ...account, renewal: calendar(0) } },
+        studio: { handover: allDone, notes:'Fixture notes', goals:'Legacy scope', accounts: { domain: { ...account, renewal: calendar(0) } },
             maintenance: { state:'recorded', startsOn:calendar(-40), endsOn:calendar(2), responsibleParty:'studio', currency:'EUR', feeMinor:1000 } },
         supportRequests: changeSupportRequests({}, 'same', 0, ticketInput, at).records },
     beta: { name:'Beta fixture', status:'completed', currency:'EUR',
@@ -44,21 +39,20 @@ const records = {
             maintenance: { supportStatus:'waiting-client', supportDueOn:calendar(-2) } },
         supportRequests: changeSupportRequests({}, 'same', 0, {...ticketInput,title:'Beta issue', priority:'normal', followUpOn:calendar(1)}, at).records }
 };
-let reads=0, writes=0, subscriptions=0, deny=false, listener=null, stopWithError=null;
+let reads=0, writes=0, subscriptions=0, deny=false, denyRead=false, listener=null, stopWithError=null;
 const snapshot = id => ({ id, exists: Object.hasOwn(records,id), data: () => structuredClone(records[id]) });
 const emit = () => listener?.(Object.keys(records).map(snapshot));
 const apply = (id, patch) => { if (deny || !Object.hasOwn(records,id)) throw Error('permission-denied');
     records[id] = {...records[id], ...structuredClone(patch)}; writes++; emit(); };
-const db = {
+db = {
     collection(name) { if (name !== 'projects') throw Error('Unexpected collection: '+name);
         return { onSnapshot(fn, onError) { subscriptions++; listener=fn; stopWithError=onError; queueMicrotask(emit); return () => {listener=null;}; },
-            doc(id) { return { id, get: async () => {reads++; return snapshot(id);}, update: async patch => apply(id,patch) }; } };
+            doc(id) { return { id, get: async () => {reads++; if (denyRead) throw Error('permission-denied'); return snapshot(id);}, update: async patch => apply(id,patch) }; } };
     },
     async runTransaction(fn) { const result = await fn({get: async ref => snapshot(ref.id), update: (ref,patch) => apply(ref.id,patch)}); return result; }
 };
 document.documentElement.classList.add('start-agency-embed');
-document.querySelectorAll('[id^="view-"]').forEach(el => el.classList.toggle('hidden', el.id !== 'view-projects'));
-loadProjects();
+switchTab('projects');
 `;
 async function run() {
     const server = http.createServer((req, res) => {
@@ -83,11 +77,13 @@ async function run() {
             await page.setRequestInterception(true);
             page.on('request', request => request.url() === url ? request.continue() : request.abort());
             await page.goto(url);
+            await page.addScriptTag({ content: read('public/assets/js/system-modals.js') });
             await page.addScriptTag({ content: read('public/assets/js/workspace-controls.js') });
             // Classic script function declarations are hoisted; fixture is
             // appended so actual handlers are present before the listener starts.
             await page.addScriptTag({ content: source + '\n' + fixture });
             const wait = predicate => page.waitForFunction(predicate, { timeout: 5000 });
+            assert.deepEqual(errors, []);
             await wait(() => document.querySelectorAll('[data-daily-task]').length >= 7);
             await page.click('[data-daily-summary]');
             const readValue = selector => page.$eval(selector, el => el.value);
@@ -102,7 +98,21 @@ async function run() {
                 }
                 throw Error('Task not found: '+id+' / '+text);
             };
-            const close = async () => { await page.evaluate(() => closeProjectModal()); await wait(() => document.getElementById('project-modal').classList.contains('hidden')); };
+            const hidden = () => wait(() => document.getElementById('project-modal').classList.contains('hidden'));
+            const dialog = async (title, confirm = true) => {
+                await page.waitForSelector('#system-modal:not(.hidden)', {timeout: 3000});
+                assert.equal(await page.$eval('#modal-title', el => el.innerText), title);
+                await page.click(confirm ? '#modal-confirm-btn' : '#modal-cancel-btn');
+                await wait(() => document.getElementById('system-modal').classList.contains('hidden'));
+            };
+            const cancel = () => page.click('[aria-label="Close project"]');
+            const close = async (discard = false) => {
+                await cancel();
+                if (discard) await dialog('DISCARD EDITS');
+                await hidden();
+            };
+            const saveProjectButton = 'button[onclick="saveProject()"]';
+            const pricingButton = 'button[onclick="calculatePriceForProject()"]';
             const initial = await list();
             assert.match(initial[0].text,/overdue payment/);
             assert.match(initial[1].text,/service renewal due today/);
@@ -212,6 +222,15 @@ async function run() {
             await clickTask('alpha','Alpha issue');
             await wait(() => document.getElementById('support-field-title')?.value === 'Alpha issue');
             assert.equal(await page.evaluate(() => currentTab),'studio');
+            await set('#support-field-nextAction', 'Preserve this draft');
+            await page.click(saveProjectButton);
+            await dialog('SAVE REQUEST FIRST');
+            await page.click(pricingButton);
+            await dialog('SAVE REQUEST FIRST');
+            await cancel();
+            await dialog('DISCARD EDITS', false);
+            assert.equal(await readValue('#support-field-nextAction'), 'Preserve this draft');
+            assert.equal(await page.evaluate(() => writes + handoffs.length), 0);
             await select('#support-field-status','resolved');
             await set('#support-field-resolutionNote','Synthetic resolution');
             const buttonByText = async text => {
@@ -258,23 +277,84 @@ async function run() {
             assert.equal(await page.evaluate(() => records.alpha.settlement.total),10000);
             // Invalid fee must preserve the fixture and leave the modal open.
             await set('#maintenance-fee','-1'); await page.click('button[onclick="saveProject()"]');
-            await wait(() => alerts.some(alert => alert[0] === 'CHECK MAINTENANCE'));
+            await dialog('CHECK MAINTENANCE');
             assert.equal(await page.evaluate(() => records.alpha.studio.maintenance.feeMinor),2550);
-            await close();
+            await close(true);
             await clickTask('alpha','Second synthetic request');
             await wait(() => document.getElementById('support-field-title')?.value === 'Second synthetic request');
             await page.evaluate(() => {deny=true;});
             await set('#support-field-title','Denied change'); await buttonByText('Save request');
             await wait(() => document.getElementById('studio-support').innerText.includes('Save not confirmed'));
             assert.ok((await page.evaluate(() => Object.values(records.alpha.supportRequests).map(record=>record.title))).includes('Second synthetic request'));
-            await close();
+            await close(true);
+            await page.evaluate(() => { deny = false; });
+            await clickTask('alpha', 'Awaiting approval');
+            await wait(() => document.activeElement?.id === 'p_design-title');
+            assert.equal(await page.$eval('#p_design-title', el => el.closest('section').querySelector('details').open), true);
+            await page.click('#tab-btn-overview');
+            assert.equal(await readValue('#p-delivery-on'), today);
+            const nextDate = await page.evaluate(() => calendar(6));
+            await set('#p-delivery-on', nextDate);
+            await page.click(pricingButton);
+            await dialog('SAVE PROJECT FIRST');
+            assert.equal(await page.evaluate(() => handoffs.length), 0);
+            const overview = await page.evaluate(() => {
+                const form = document.getElementById('project-form');
+                const fields = ['p-delivery-on', 'tab-btn-overview', 'tab-btn-studio', 'p-delete-btn'];
+                return { overflow: form.scrollWidth - form.clientWidth, inside: fields.every(id => {
+                    const rect = document.getElementById(id).getBoundingClientRect();
+                    return rect.width > 0 && rect.left >= -1 && rect.right <= innerWidth + 1;
+                }) };
+            });
+            assert.ok(overview.overflow <= 1 && overview.inside, JSON.stringify(overview));
+            await page.evaluate(() => { records.alpha.studio.notes = 'Parallel edit'; });
+            await page.click(saveProjectButton);
+            await hidden();
+            assert.deepEqual(await page.evaluate(() => [records.alpha.dueDate, records.alpha.studio.notes,
+                records.alpha.studio.goals, records.alpha.done, records.alpha.todo]),
+                [nextDate, 'Parallel edit', 'Legacy scope', 'Legacy work', 'Legacy task']);
+            await show('week');
+            await jump(nextDate);
+            assert.equal(await count(), 1);
+            await clickTask('alpha', 'Review project delivery');
+            await wait(() => document.activeElement?.id === 'p_deploy-title');
+            assert.equal(await readValue('#p-delivery-on'), nextDate);
+            await page.click('#tab-btn-overview');
+            await set('#p-delivery-on', '');
+            await page.click(saveProjectButton);
+            await hidden();
+            assert.equal(await count(), 0);
+            assert.deepEqual(await page.evaluate(() => [records.alpha.dueDate, records.alpha.deliveryDate]), [null, null]);
+            await show('list');
+            await page.evaluate(() => { records.alpha.studio.handover.billing = false; emit(); });
+            await clickTask('alpha', 'Billing and renewal responsibilities');
+            await wait(() => document.activeElement?.id === 'handover-billing');
+            await page.click(pricingButton);
+            await hidden();
+            assert.deepEqual(await page.evaluate(() => [handoffs.length, handoffs[0].projectId, pricingContextProjectId,
+                'studio' in handoffs[0], 'supportRequests' in handoffs[0]]), [1, 'alpha', 'alpha', false, false]);
+            assert.equal(await page.evaluate(() => JSON.stringify(records.beta)), betaBefore);
+            await page.evaluate(() => { denyRead = true; });
+            await clickTask('beta', 'Beta issue');
+            await dialog('PROJECT UNAVAILABLE');
+            await hidden();
+            assert.deepEqual(await page.evaluate(() => [editingProjectId, pricingContextProjectId, currentProjectData,
+                document.getElementById('studio-notes').value, document.getElementById('btn-doc-quote').onclick]), [null, null, null, '', null]);
+            await page.evaluate(() => { denyRead = false; });
+            console.log(width + 'px: compiled admin, draft guards, review, handover, delivery reschedule and clear, pricing handoff and denied read passed');
             const layout = await page.evaluate(() => {
                 const panel=document.getElementById('project-daily-work'), rect=panel.getBoundingClientRect();
                 return {width:innerWidth, left:rect.left, right:rect.right, overflow:panel.scrollWidth-panel.clientWidth};
             });
             assert.ok(layout.left >= -1 && layout.right <= width+1 && layout.overflow <= 1, JSON.stringify(layout));
             await show('month');
+            await page.evaluate(() => openProjectModal('alpha', null, 'studio', 'support', 'same'));
+            await wait(() => document.getElementById('support-field-title')?.value === 'Alpha issue');
             await page.evaluate(() => stopWithError());
+            await hidden();
+            assert.equal(await page.$('#support-field-title'), null);
+            assert.equal(await readValue('#studio-notes'), '');
+            assert.equal(await page.evaluate(() => currentProjectData), null);
             assert.equal(await count(), 0);
             assert.equal(await page.$$eval('[data-calendar-day]', nodes => nodes.length), 0);
             assert.doesNotMatch(await page.$eval('#project-daily-work', node => node.textContent), /fixture|Synthetic QA/);

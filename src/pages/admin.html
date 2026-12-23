@@ -683,8 +683,8 @@
 
             <!-- Header -->
             <div class="p-6 border-b border-white/5 flex justify-between items-start bg-white/5 flex-shrink-0">
-                <div>
-                    <h3 id="p-modal-title" class="text-xl font-display font-bold text-white flex items-center gap-2">
+                <div class="min-w-0">
+                    <h3 id="p-modal-title" class="text-xl font-display font-bold text-white break-words">
                         PROJECT
                     </h3>
                     <div class="flex gap-3 mt-1">
@@ -693,21 +693,21 @@
                         <span id="p-header-date" class="text-[10px] font-mono text-gray-500">2024-00-00</span>
                     </div>
                 </div>
-                <button onclick="closeProjectModal()"
-                    class="w-10 h-10 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-gray-400 hover:text-white transition-colors">
+                <button onclick="closeProjectModal()" aria-label="Close project"
+                    class="shrink-0 w-10 h-10 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-gray-400 hover:text-white transition-colors">
                     <i data-lucide="x" class="w-5 h-5"></i>
                 </button>
             </div>
 
             <!-- TAB NAVIGATION -->
-            <div class="flex items-center justify-center gap-6 px-6 border-b border-white/5 overflow-x-auto no-scrollbar bg-black/20">
+            <div class="flex items-center justify-start sm:justify-center gap-4 sm:gap-6 px-4 sm:px-6 border-b border-white/5 overflow-x-auto no-scrollbar bg-black/20 shrink-0">
                 <button id="tab-btn-overview" onclick="switchProjectTab('overview')"
                     class="project-tab-btn focus:outline-none py-4 text-[10px] font-bold uppercase tracking-widest border-b-2 border-taurusGold text-taurusGold  transition-all whitespace-nowrap">
                     Overview
                 </button>
                 <button id="tab-btn-studio" onclick="switchProjectTab('studio')"
                     class="project-tab-btn focus:outline-none py-4 text-[10px] font-bold uppercase tracking-widest border-b-2 border-transparent text-gray-500 hover:text-white transition-all whitespace-nowrap">
-                    Brief
+                    Studio
                 </button>
                 <button id="tab-btn-financials" onclick="switchProjectTab('financials')"
                     class="project-tab-btn focus:outline-none py-4 text-[10px] font-bold uppercase tracking-widest border-b-2 border-transparent text-gray-500 hover:text-white transition-all whitespace-nowrap">
@@ -753,6 +753,11 @@
                                     <option value="completed">Archived</option>
                                     <option value="pending">Pending</option>
                                 </select>
+                                <label for="p-delivery-on" class="block text-xs text-gray-400">
+                                    Project delivery date (optional)
+                                    <input id="p-delivery-on" type="date" min="0001-01-01" max="9999-12-31"
+                                        class="mt-2 w-full min-w-0 bg-white/5 border border-white/10 rounded-xl p-4 text-sm text-white focus:outline-none focus:border-taurusGold">
+                                </label>
                             </div>
                         </div>
 
@@ -942,25 +947,25 @@
 
             <!-- Footer -->
             <div
-                class="p-6 border-t border-white/5 bg-black/40 backdrop-blur-xl flex flex-col md:flex-row justify-end gap-3 flex-shrink-0">
+                class="p-3 md:p-6 border-t border-white/5 bg-black/40 backdrop-blur-xl grid grid-cols-2 md:flex justify-end gap-2 md:gap-3 flex-shrink-0">
 
                 <button id="p-delete-btn" onclick="deleteProject()"
-                    class="hidden order-last md:order-first px-6 py-4 rounded-xl border border-red-500/20 bg-red-500/5 text-red-500 font-black text-[10px] uppercase tracking-widest hover:bg-red-500 hover:text-white transition-all flex items-center justify-center gap-2">
+                    class="hidden md:order-first px-3 md:px-6 py-3 md:py-4 rounded-xl border border-red-500/20 bg-red-500/5 text-red-500 font-black text-[10px] uppercase tracking-widest hover:bg-red-500 hover:text-white transition-all flex items-center justify-center gap-2">
                     <i data-lucide="trash-2" class="w-4 h-4"></i> Delete
                 </button>
 
-                <div class="flex-1"></div>
+                <div class="hidden md:block flex-1"></div>
 
                 <button onclick="closeProjectModal()"
-                    class="w-full md:w-auto px-8 py-4 rounded-xl border border-white/10 text-gray-500 font-black text-[10px] uppercase tracking-widest hover:bg-white/5 transition-all">
+                    class="w-full md:w-auto px-3 md:px-8 py-3 md:py-4 rounded-xl border border-white/10 text-gray-400 font-black text-[10px] uppercase tracking-widest hover:bg-white/5 transition-all">
                     Cancel
                 </button>
                 <button onclick="calculatePriceForProject()"
-                    class="w-full md:w-auto px-8 py-4 rounded-xl bg-taurusGold text-black font-black text-[10px] uppercase tracking-widest hover:bg-white transition-all shadow-[0_0_20px_rgba(212,175,55,0.3)] flex items-center justify-center gap-2">
+                    class="w-full md:w-auto px-3 md:px-8 py-3 md:py-4 rounded-xl bg-taurusGold text-black font-black text-[10px] uppercase tracking-widest hover:bg-white transition-all shadow-[0_0_20px_rgba(212,175,55,0.3)] flex items-center justify-center gap-2">
                     <i data-lucide="calculator" class="w-4 h-4"></i> Pricing Tool
                 </button>
                 <button onclick="saveProject()"
-                    class="w-full md:w-auto px-10 py-4 rounded-xl bg-taurusGold text-black font-black text-[10px] uppercase tracking-widest hover:bg-white hover:scale-[1.02] transition-all shadow-[0_0_20px_rgba(212,175,55,0.3)]">
+                    class="w-full md:w-auto px-3 md:px-10 py-3 md:py-4 rounded-xl bg-taurusGold text-black font-black text-[10px] uppercase tracking-widest hover:bg-white hover:scale-[1.02] transition-all shadow-[0_0_20px_rgba(212,175,55,0.3)]">
                     Save Changes
                 </button>
             </div>

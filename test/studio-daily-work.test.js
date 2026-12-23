@@ -89,3 +89,16 @@ test('task dispatch preserves exact project and support request route', async ()
     await dispatch({ dataset: { id: 'A', nextTab: 'roadmap' } });
     assert.deepEqual(calls, [['B', null, 'studio', 'support', 'same'], ['A', null, 'studio', 'maintenance'], ['A', null, 'roadmap']]);
 });
+
+test('review and handover links identify the exact phase or outstanding checkbox', async () => {
+    const work = projectDailyWork('project-a', { studio: { handover: { ...handover, billing: false } },
+        roadmap: { p_design: { review: { status: 'pending' } }, p_qa: { review: { status: 'revision' } } } }, now);
+    const start = calls.length;
+    for (const item of work)
+        await dispatch({ dataset: { id: item.projectId, nextTab: item.tab, nextSection: item.section, nextRecord: item.record } });
+    assert.deepEqual(calls.slice(start), [
+        ['project-a', null, 'roadmap', 'review', 'p_design'],
+        ['project-a', null, 'roadmap', 'review', 'p_qa'],
+        ['project-a', null, 'studio', 'handover', 'billing']
+    ]);
+});

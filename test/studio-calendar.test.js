@@ -119,3 +119,31 @@ test('agenda rows escape record text and preserve only their project and destina
     assert.match(html, /data-id="a&quot;b"/);
     assert.match(html, /data-next-request="report"/);
 });
+
+test('delivery edits preserve untouched legacy data and cannot resurrect a cleared fallback', () => {
+    const field = { value: today, validity: {}, focus() { this.focused = true; } };
+    const alerts = [];
+    const read = vm.runInNewContext(source + '\n;switchProjectTab = () => {}; readProjectDelivery', {
+        window: {}, document: { getElementById: id => id === 'p-delivery-on' ? field : null },
+        systemAlert: title => alerts.push(title)
+    });
+    const data = { deliveryDate: today };
+    const patch = row => JSON.parse(JSON.stringify(read(row)));
+    assert.deepEqual(patch(data), {});
+    assert.deepEqual(patch({}), { dueDate: today });
+    field.value = '2028-02-29';
+    assert.deepEqual(patch(data), { dueDate: field.value, deliveryDate: field.value });
+    field.value = '';
+    assert.deepEqual(patch({ dueDate: 'invalid' }), {});
+    const cleared = patch({ ...data, dueDate: '2027-01-03' });
+    assert.deepEqual(cleared, { dueDate: null, deliveryDate: null });
+    assert.equal(tasks({ ...data, ...cleared }).length, 0);
+    for (const invalid of ['2026-02-29', '0000-01-01', '2027-01-01T22:00:00Z', '']) {
+        field.value = invalid;
+        field.validity.badInput = !invalid;
+        assert.equal(read(data), null);
+    }
+    assert.equal(alerts.length, 4);
+    assert.ok(alerts.every(title => title === 'CHECK DELIVERY DATE'));
+    assert.equal(field.focused, true);
+});

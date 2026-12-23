@@ -2,6 +2,24 @@
         let currentProjectData = null; // Store for PDF generation
         let currentTab = 'overview';
         let projectSaveBusy = false;
+        let initialProjectInputs = null;
+
+        // Only fields saved by Save Changes. Exclude the independent request,
+        // payment and roadmap editors and the generated select-menu buttons.
+        function projectInputValues() {
+            const values = {};
+            for (const field of document.querySelectorAll('#project-form :is(input,select,textarea), #tab-studio :is(input,select,textarea)')) {
+                if (!field.id || field.closest('#studio-support')) continue;
+                values[field.id] = field.type === 'checkbox' ? field.checked : field.validity?.badInput ? null : field.value;
+            }
+            return values;
+        }
+
+        function projectChangedFields() {
+            if (!initialProjectInputs) return [];
+            const values = projectInputValues();
+            return Object.keys(values).filter(key => values[key] !== initialProjectInputs[key]);
+        }
 
 
         // Infrastructure is project-scoped metadata, not a credential vault or billing ledger.
@@ -177,7 +195,7 @@
                 };
                 if (reference !== (old.reference || '') && !studioPublicReference(reference))
                     invalid('reference', 'Use a public service name, ID or clean URL, not credentials or private details.');
-                if (renewal && renewal !== old.renewal && studioCalendarDay(renewal) === null)
+                if (control('renewal').validity?.badInput || (renewal && renewal !== old.renewal && studioCalendarDay(renewal) === null))
                     invalid('renewal', 'Enter a valid calendar date.');
                 let renewalFeeMinor;
                 try { renewalFeeMinor = studioFeeMinor(fee); }
@@ -193,33 +211,76 @@
             return accounts;
         }
 
-        async function openProjectModal(id = null, providedDocs = null, initialTab = 'overview', initialSection = '', initialRecord = '') {
+        function readProjectDelivery(data) {
+            const input = document.getElementById('p-delivery-on');
+            if (!input) return {};
+            const date = input.value;
+            if (input.validity?.badInput || (date && (date < '0001-01-01' || studioCalendarDay(date) === null))) {
+                switchProjectTab('overview');
+                input.focus();
+                systemAlert('CHECK DELIVERY DATE', 'Enter a valid calendar date or leave the field empty.', 'alert-triangle');
+                return null;
+            }
+            // Avoid migrating an untouched record. Clearing must also clear a valid fallback.
+            if (date === projectDeliveryOn(data)) return {};
+            const patch = { dueDate: date || null };
+            if (studioCalendarDay(data.deliveryDate) !== null) patch.deliveryDate = date || null;
+            return patch;
+        }
+
+        function resetProjectDetails() {
             document.getElementById('project-settlement')?.remove();
             clearProjectInvitation();
-            document.getElementById('p-source').textContent = '';
+            initialProjectInputs = null;
+            currentProjectData = editingProjectId = null;
+            pricingContextProjectId = pricingContextMessageId = null;
+            document.getElementById('project-form')?.reset();
+            for (const id of ['studio-brief', 'studio-references', 'studio-sitemap', 'studio-notes']) {
+                const input = document.getElementById(id);
+                if (input) input.value = '';
+            }
+            for (const input of document.querySelectorAll?.('#tab-studio input[type="checkbox"]') || []) input.checked = false;
+            for (const id of ['studio-accounts', 'studio-maintenance', 'studio-support', 'roadmap-container',
+                'finance-breakdown-list', 'finance-total-display', 'finance-currency', 'p-source', 'p-header-id',
+                'p-header-date', 'p-modal-title', 'spec-site-type', 'spec-design-type', 'spec-page-count', 'spec-delivery', 'spec-addons']) {
+                document.getElementById(id)?.replaceChildren?.();
+            }
+            const support = document.getElementById('studio-support');
+            if (support) support.requestState = null;
+            for (const id of ['btn-doc-quote', 'btn-doc-contract']) {
+                const button = document.getElementById(id);
+                if (!button) continue;
+                button.onclick = null;
+                button.disabled = true;
+                button.textContent = 'Save project first';
+            }
+            for (const id of ['p-delete-btn', 'p-tech-specs']) document.getElementById(id)?.classList?.add('hidden');
+        }
+
+        async function openProjectModal(id = null, providedDocs = null, initialTab = 'overview', initialSection = '', initialRecord = '') {
+            resetProjectDetails();
             const version = projectModalVersion;
-            currentProjectData = null;
             renderRoadmap();
             renderStudioAccounts();
             renderHandover();
             renderStudioMaintenance();
             renderStudioSupport();
             editingProjectId = id;
-            pricingContextProjectId = id || null;
             const modal = document.getElementById('project-modal');
             modal.classList.remove('hidden');
             document.body.style.overflow = 'hidden';
-
-            // Reset UI
-            document.getElementById('project-form').reset();
+            document.getElementById('p-modal-title').innerText = id ? 'LOADING PROJECT…' : 'NEW PROJECT';
+            document.getElementById('p-header-id').innerText = id ? '' : '#NEW';
             switchProjectTab('overview');
+            setWorkflowUI('lead', false);
             document.getElementById('finance-breakdown-list').innerHTML = '<div class="text-center text-gray-500 py-10 italic">No financial data available.</div>';
             document.getElementById('finance-total-display').innerText = '---';
 
             if (id) {
                 try {
                     const doc = await db.collection('projects').doc(id).get();
-                    if (version !== projectModalVersion || !doc.exists) return; // Should handle error
+                    if (version !== projectModalVersion) return;
+                    if (!doc.exists) throw new Error('Project not found.');
                     const d = doc.data();
 
                     // --- RACE CONDITION FIX ---
@@ -228,7 +289,8 @@
                         d.documents = { ...(d.documents || {}), ...providedDocs };
                     }
 
-                    currentProjectData = { id, ...d }; // Store Globally
+                    currentProjectData = { ...d, id };
+                    pricingContextProjectId = id;
                     pricingContextMessageId = d.messageId || d.sourceMessageId || null;
 
                     renderProjectInvitation(id, d.onboarding || {});
@@ -237,7 +299,7 @@
                     else if (d.quoteId) source.textContent = 'Proposal ' + d.quoteId;
                     // --- POPULATE HEADER ---
                     document.getElementById('p-header-id').innerText = '#' + (d.projectNumber || 'UNK');
-                    document.getElementById('p-header-date').innerText = d.createdAt?.toDate().toISOString().split('T')[0] || new Date().toISOString().split('T')[0];
+                    document.getElementById('p-header-date').innerText = d.createdAt?.toDate?.().toISOString().slice(0, 10) || '';
                     document.getElementById('p-modal-title').innerText = (d.projectName || d.name || 'PROJECT').toUpperCase();
 
                     // --- POPULATE OVERVIEW TAB ---
@@ -245,6 +307,7 @@
                     document.getElementById('p-email').value = d.clientEmail || '';
                     document.getElementById('p-name').value = d.projectName || d.name || '';
                     document.getElementById('p-status').value = d.status || 'active';
+                    document.getElementById('p-delivery-on').value = projectDeliveryOn(d);
                     document.getElementById('p-requests').value = d.description || d.requests || d.notes || ''; // Fallback chain
                     document.getElementById('p-delete-btn').classList.remove('hidden');
 
@@ -290,12 +353,20 @@
                     renderStudioMaintenance(studio.maintenance);
                     renderStudioSupport(id, currentProjectData, initialSection === 'support' ? initialRecord : '');
                     if (['roadmap', 'studio', 'financials'].includes(initialTab)) switchProjectTab(initialTab);
-                    if (initialTab === 'roadmap' && initialSection === 'delivery') {
-                        const heading = document.getElementById('p_deploy-title');
-                        heading?.scrollIntoView({ block: 'center' });
-                        heading?.focus({ preventScroll: true });
+                    if (initialTab === 'roadmap' && ['delivery', 'review'].includes(initialSection)) {
+                        const phase = initialSection === 'delivery' ? 'p_deploy' : initialRecord;
+                        const heading = projectRoadmapPhases.some(item => item.id === phase) &&
+                            document.getElementById(phase + '-title');
+                        if (heading && initialSection === 'review') heading.closest('section').querySelector('details').open = true;
+                        if (heading) heading.scrollIntoView({ block: 'center' });
+                        if (heading) heading.focus({ preventScroll: true });
                     }
                     if (initialTab === 'studio' && initialSection) {
+                        if (initialSection === 'handover' && Object.hasOwn(handoverTasks, initialRecord)) {
+                            const checkbox = document.getElementById('handover-' + initialRecord);
+                            checkbox?.scrollIntoView({ block: 'center' });
+                            checkbox?.focus({ preventScroll: true });
+                        }
                         let panel;
                         if (['maintenance', 'support'].includes(initialSection))
                             panel = document.getElementById('studio-' + initialSection);
@@ -304,7 +375,9 @@
                         if (panel) {
                             panel.open = true;
                             panel.scrollIntoView({ block: 'start' });
-                            panel.querySelector('summary')?.focus({ preventScroll: true });
+                            const editor = initialSection === 'support' && document.getElementById('support-field-title');
+                            if (editor) editor.focus();
+                            else panel.querySelector('summary')?.focus({ preventScroll: true });
                         }
                     }
                     const assets = studio.assets || {};
@@ -316,8 +389,7 @@
                         const el = document.getElementById(id);
                         if (el) el.checked = !!val;
                     };
-                    // Fold legacy studio fields into the single Brief box; saving
-                    // migrates them there permanently.
+                    // Show legacy fields together without rewriting an untouched brief.
                     const legacyParts = [
                         studio.goals && `Goals: ${studio.goals}`,
                         studio.audience && `Audience: ${studio.audience}`,
@@ -338,6 +410,7 @@
                     // --- POPULATE DOCUMENTS TAB ---
                     const quoteBtn = document.getElementById('btn-doc-quote');
                     const contractBtn = document.getElementById('btn-doc-contract');
+                    quoteBtn.disabled = contractBtn.disabled = false;
                     const pricingData = {
                         customerName: d.clientName,
                         customerEmail: d.clientEmail,
@@ -416,40 +489,16 @@
                         };
                     }
 
-                } catch (e) {
-                    console.error("Error opening project modal:", e);
+                } catch {
+                    if (version !== projectModalVersion) return;
+                    dismissProjectModal();
+                    systemAlert('PROJECT UNAVAILABLE', 'Could not open this project. Check access and reopen Projects.', 'alert-triangle');
+                    return;
                 }
             } else {
-                // New Project Mode
                 currentProjectData = {};
-                pricingContextProjectId = null;
-                pricingContextMessageId = null;
-                document.getElementById('p-modal-title').innerText = "NEW PROJECT";
-                document.getElementById('p-header-id').innerText = "#NEW";
-                document.getElementById('p-delete-btn').classList.add('hidden');
-                document.getElementById('p-tech-specs').classList.add('hidden');
-                setWorkflowUI('lead', false);
-                const resetIds = [
-                    'studio-brief',
-                    'studio-goals',
-                    'studio-audience',
-                    'studio-tone',
-                    'studio-keywords',
-                    'studio-references',
-                    'studio-sitemap',
-                    'studio-content',
-                    'studio-notes'
-                ];
-                resetIds.forEach(id => {
-                    const el = document.getElementById(id);
-                    if (el) el.value = '';
-                });
-                ['studio-asset-logo', 'studio-asset-brand', 'studio-asset-copy', 'studio-asset-images', 'studio-asset-video']
-                    .forEach(id => {
-                        const el = document.getElementById(id);
-                        if (el) el.checked = false;
-                    });
             }
+            initialProjectInputs = projectInputValues();
             lucide.createIcons();
         }
 
@@ -459,7 +508,9 @@
 
             // Hide all content
             document.querySelectorAll('.project-tab-content').forEach(el => el.classList.add('hidden'));
-            document.getElementById('tab-' + tabId).classList.remove('hidden');
+            const tab = document.getElementById('tab-' + tabId);
+            tab.classList.remove('hidden');
+            tab.parentElement?.scrollTo?.(0, 0);
 
             // Update buttons
             document.querySelectorAll('.project-tab-btn').forEach(btn => {
@@ -469,6 +520,7 @@
             const activeBtn = document.getElementById('tab-btn-' + tabId);
             activeBtn.classList.add('text-taurusGold', 'border-taurusGold', 'bg-white/5');
             activeBtn.classList.remove('text-gray-500', 'border-transparent');
+            activeBtn.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
         }
 
         function renderFinancials(breakdown, currency = 'TRY') {
@@ -708,22 +760,45 @@
             return match ? match[1].trim() : 'N/A';
         }
 
-        function closeProjectModal() {
-            document.getElementById('project-settlement')?.remove();
-            clearProjectInvitation();
-            editingProjectId = null; // Reset to avoid stale state
+        function dismissProjectModal() {
             document.getElementById('project-modal').classList.add('hidden');
             document.body.style.overflow = '';
+            resetProjectDetails();
         }
 
-        async function saveProject() {
-            if (phaseSaveBusy || projectSaveBusy || !currentProjectData) return;
+        async function closeProjectModal() {
+            const version = projectModalVersion;
+            const request = document.getElementById('studio-support')?.requestState?.();
+            const payment = document.getElementById('project-settlement')?.dataset;
+            if (projectSaveBusy || request === 'busy' || payment?.busy === 'true') return;
+            if ((request === 'dirty' || payment?.dirty === 'true' || projectChangedFields().length) &&
+                !await systemConfirm('DISCARD EDITS', 'Close this project and discard unsaved changes?', 'alert-triangle')) return;
+            if (version === projectModalVersion) dismissProjectModal();
+        }
+
+        // Payment and request editors commit independently of the project form.
+        function projectFormReady() {
+            if (phaseSaveBusy || projectSaveBusy || !currentProjectData) return false;
+            const support = document.getElementById('studio-support');
+            const state = support?.requestState?.();
+            if (state) {
+                switchProjectTab('studio');
+                support.open = true;
+                document.getElementById('support-save')?.focus();
+                if (state === 'dirty') systemAlert('SAVE REQUEST FIRST',
+                    'Save the support request or discard its edits before continuing.', 'alert-triangle');
+                return false;
+            }
             const payment = document.getElementById('project-settlement');
             if (payment?.dataset.busy === 'true' || payment?.dataset.dirty === 'true') {
                 switchProjectTab('financials');
                 payment.querySelector('button').focus();
-                return;
+                return false;
             }
+            return true;
+        }
+
+        function readProjectStudio() {
             let accounts, maintenance;
             try {
                 accounts = readStudioAccounts(currentProjectData.studio?.accounts || {});
@@ -737,21 +812,20 @@
                 systemAlert(error.studioAlert || 'CHECK INFRASTRUCTURE', error.message, 'alert-triangle');
                 return;
             }
-            // Spread the loaded studio first so legacy fields (goals, audience,
-            // tone, keywords, content) survive even though the simplified Brief
-            // tab no longer edits them.
-            const studio = {
-                ...((currentProjectData && currentProjectData.studio) || {}),
+            const brief = document.getElementById('studio-brief')?.value || '';
+            return {
+                ...currentProjectData.studio,
                 handover: readHandover(currentProjectData?.studio?.handover),
                 accounts,
                 ...(maintenance === undefined ? {} : { maintenance }),
-                brief: document.getElementById('studio-brief')?.value || '',
+                // Only fold legacy fields into the brief when the brief itself was edited.
+                ...(brief === initialProjectInputs?.['studio-brief'] ? {} :
+                    { brief, goals: '', audience: '', tone: '', keywords: '', content: '' }),
                 references: document.getElementById('studio-references')?.value || '',
                 sitemap: document.getElementById('studio-sitemap')?.value || '',
                 notes: document.getElementById('studio-notes')?.value || '',
-                // migrated into brief on load; cleared so they don't duplicate
-                goals: '', audience: '', tone: '', keywords: '', content: '',
                 assets: {
+                    ...currentProjectData.studio?.assets,
                     logo: document.getElementById('studio-asset-logo')?.checked || false,
                     brandbook: document.getElementById('studio-asset-brand')?.checked || false,
                     copy: document.getElementById('studio-asset-copy')?.checked || false,
@@ -759,22 +833,28 @@
                     video: document.getElementById('studio-asset-video')?.checked || false
                 }
             };
+        }
 
-            const data = {
-                clientName: document.getElementById('p-client').value,
-                clientEmail: document.getElementById('p-email').value,
-                projectName: document.getElementById('p-name').value,
-                name: document.getElementById('p-name').value,
-                status: document.getElementById('p-status').value,
-                done: document.getElementById('p-done')?.value || '',
-                todo: document.getElementById('p-todo')?.value || '',
-                requests: document.getElementById('p-requests').value,
-                description: document.getElementById('p-requests').value,
-                studio: studio,
-                lastUpdated: firebase.firestore.FieldValue.serverTimestamp(),
-                timestamp: firebase.firestore.FieldValue.serverTimestamp()
-            };
-            const targetId = editingProjectId || pricingContextProjectId;
+        async function saveProject() {
+            if (!projectFormReady()) return;
+            const data = readProjectDelivery(currentProjectData);
+            if (!data) return;
+            const targetId = editingProjectId;
+            const fields = projectChangedFields();
+            const all = !targetId || !initialProjectInputs;
+            // Do not write stale Overview or Studio values when only the deadline changed.
+            for (const [id, key] of Object.entries({ 'p-client': 'clientName', 'p-email': 'clientEmail',
+                'p-name': 'projectName', 'p-status': 'status', 'p-requests': 'description' })) {
+                if (all || fields.includes(id)) data[key] = document.getElementById(id).value;
+            }
+            if ('projectName' in data) data.name = data.projectName;
+            if ('description' in data) data.requests = data.description;
+            if (all || fields.some(key => !key.startsWith('p-'))) {
+                data.studio = readProjectStudio();
+                if (!data.studio) return;
+            }
+            if (!Object.keys(data).length) return dismissProjectModal();
+            data.lastUpdated = data.timestamp = firebase.firestore.FieldValue.serverTimestamp();
             const version = projectModalVersion;
             projectSaveBusy = true;
             try {
@@ -785,7 +865,7 @@
                 } else {
                     if (!await saveProjectToFirestore(data)) throw new Error('Project save failed.');
                 }
-                if (version === projectModalVersion) closeProjectModal();
+                if (version === projectModalVersion) dismissProjectModal();
             } catch {
                 if (version === projectModalVersion)
                     systemAlert('SAVE NOT CONFIRMED', 'Reopen this project to check its saved state before retrying.', 'alert-triangle');
@@ -795,11 +875,17 @@
         }
 
         async function deleteProject() {
-            if (!editingProjectId) return;
+            if (!editingProjectId || !projectFormReady()) return;
+            const id = editingProjectId;
+            const version = projectModalVersion;
             const confirmed = await systemConfirm('DELETE PROJECT', 'Are you sure you want to delete this project? All of its data will be removed.', 'alert-triangle');
-            if (confirmed) {
-                await db.collection('projects').doc(editingProjectId).delete();
-                closeProjectModal();
+            if (!confirmed || version !== projectModalVersion || id !== editingProjectId) return;
+            try {
+                await db.collection('projects').doc(id).delete();
+                if (version === projectModalVersion) dismissProjectModal();
+            } catch {
+                if (version === projectModalVersion)
+                    systemAlert('DELETE NOT CONFIRMED', 'Reopen Projects to check the saved state.', 'alert-triangle');
             }
         }
 
