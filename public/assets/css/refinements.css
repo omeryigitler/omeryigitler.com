@@ -753,3 +753,13 @@ footer.signal-footer {
 .archive-card[data-repo="yasemin-ozgan-nails"] .archive-card-mobile-preview {
   aspect-ratio:1200 / 575;
 }
+
+/* Real homepage captures of the two new design previews; keep the entire frame on mobile. */
+.archive-card:is([data-repo="7hillsmotion"], [data-repo="yaso-nail-studio"]) .archive-card-mobile-preview {
+  aspect-ratio:1200 / 834;
+}
+.archive-card:is([data-repo="7hillsmotion"], [data-repo="yaso-nail-studio"]) .archive-card-mobile-preview img {
+  object-fit:contain;
+  object-position:center;
+  transform:none;
+}

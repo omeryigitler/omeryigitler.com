@@ -10,6 +10,8 @@
   ];
 
   const projects = [
+    { repo: '7hillsmotion', title: '7HillsMotion', category: 'sites', kind: 'Cinematic video production studio concept with an interactive project showcase and motion-led storytelling', stack: ['Responsive Design', 'Scroll Motion', 'Interactive Portfolio'], siteUrl: 'https://seven-hills-studio.yigitleromer.chatgpt.site/', siteLabel: 'DESIGN PREVIEW', previewUrl: '/assets/project-previews/7hillsmotion-home.webp' },
+    { repo: 'yaso-nail-studio', title: 'YASO Nail Studio', category: 'sites', kind: 'Editorial beauty website concept with a live manicure colour and finish designer, lookbook and comparison', stack: ['Responsive Design', 'Interactive Nail Designer', 'Motion'], siteUrl: 'https://yasemin-dream-nails.yigitleromer.chatgpt.site/', siteLabel: 'DESIGN PREVIEW', previewUrl: '/assets/project-previews/yaso-nail-studio-home.webp' },
     { repo:'yasemin-ozgan-nails', title:'YASEMIN OZGAN', category:'sites', kind:'Editorial nail studio showcase with an interactive manicure gallery and finish comparison', stack:['Responsive Design','Interactive Gallery','French–Cherry Slider'], siteUrl:'https://yasemin-ozgan-nails.vercel.app/', siteLabel:'DESIGN PREVIEW', previewUrl:'/assets/project-previews/yasemin-ozgan-nails-home.webp' },
     {
       repo: 'motto-wardrobe',
@@ -85,7 +87,7 @@
     root.innerHTML = `
       <div class="project-finder-shell" data-project-finder-content>
         <div class="project-finder-head">
-          <span>PROJECT INDEX <span class="project-finder-sep">—</span> ${String(projects.length).padStart(2,'0')} GITHUB PROJECTS</span>
+          <span>PROJECT INDEX <span class="project-finder-sep">—</span> ${String(projects.length).padStart(2,'0')} PROJECTS</span>
           <a class="project-finder-all" href="${PROJECTS_URL}">EXPLORE ALL ${arrowIcon}</a>
         </div>
         <form class="project-finder-search" data-project-search>
