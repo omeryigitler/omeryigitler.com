@@ -12,6 +12,8 @@
   { value: 'experiments', label: 'EXPERIMENTS' },
 ];
   const fallbackProjects = [
+    { repo: '7hillsmotion', title: '7HillsMotion', category: 'sites', kind: 'Cinematic video production studio concept with an interactive project showcase and motion-led storytelling', stack: ['Responsive Design', 'Scroll Motion', 'Interactive Portfolio'], siteUrl: 'https://seven-hills-studio.yigitleromer.chatgpt.site/', siteLabel: 'DESIGN PREVIEW', previewUrl: '/assets/project-previews/7hillsmotion-home.webp' },
+    { repo: 'yaso-nail-studio', title: 'YASO Nail Studio', category: 'sites', kind: 'Editorial beauty website concept with a live manicure colour and finish designer, lookbook and comparison', stack: ['Responsive Design', 'Interactive Nail Designer', 'Motion'], siteUrl: 'https://yasemin-dream-nails.yigitleromer.chatgpt.site/', siteLabel: 'DESIGN PREVIEW', previewUrl: '/assets/project-previews/yaso-nail-studio-home.webp' },
   {
     repo: 'yasemin-ozgan-nails',
     title: 'YASEMIN OZGAN',
